@@ -7,6 +7,19 @@ Version 2, Stand Sitzung 3 (damit ist Version 2 abgeschlossen; Anzeige unter **M
 - Sitzung 2: Verskarten zum wörtlichen Auswendiglernen, Einführung zu jedem Buch (106), 16 Themen-Lesewege, neuer Übersetzungsvergleich.
 - Sitzung 3: Zeitleiste (11 Epochen, 132 Ereignisse mit Jahresspannen und Sicherheitsstufe), Personen- und Ortsregister (213 Personen, 102 Orte, Stellenverweise, Suche, optional antippbare Namen im Text), Barrierefreiheit (Kontrast in Hell/Sepia/Dunkel gemessen, Tippflächen, Namen der Bedienelemente), Stichprobe „Didache auf Deutsch“ als KI-Übertragung aus dem Englischen. Die Recherche zu einer besseren Textfassung ergab nichts frei Lizenziertes und Vollständiges (siehe `LIZENZ-RECHERCHE.md` im Projektordner).
 
+## Version 3: Komfort, Datensicherung, Vorlesen
+
+- **Datensicherung** (`safe.js`): Die App legt selbst Wiederherstellungspunkte in IndexedDB an (täglich und vor „Alles löschen“, „Sicherung importieren“, „Wiederherstellen“; die letzten 14 bleiben). **Mehr → Sichern** zeigt letzte Sicherungsdatei, Speicherschutz und Wiederherstellungspunkte. Die Startseite erinnert ans Exportieren (einstellbar: wöchentlich, alle 2 Wochen, monatlich, aus). „Exportieren“ öffnet auf dem Handy das Teilen-Menü (Drive, Dateien, Mail), sonst Download. Ist beim Start nichts gespeichert, aber ein Wiederherstellungspunkt vorhanden, bietet die App ihn an. Gespeichert wird auch beim Schließen. Wiederherstellungspunkte helfen bei Bedienfehlern, nicht bei Verlust des Handys oder gelöschten Websitedaten: dafür die exportierte Datei.
+- **Vorlesen** (`speak.js`): Sprachausgabe des Geräts, offline. Knopf oben im Leser oder „Vorlesen ab hier“ in der Versauswahl. Vers für Vers mit Hervorhebung, Leiste mit Pause, Vers vor/zurück, Tempo, Stimme, Schlaf-Timer; am Kapitelende weiter mit dem nächsten Kapitel (abschaltbar). Die Stimmqualität hängt vom Handy ab.
+- **Automatisch abhaken**: Kapitel gilt als gelesen, wenn das Ende sichtbar ist und ein Viertel der geschätzten Lesezeit (8–90 s) vergangen ist; mit „Rückgängig“. Abschaltbar unter Darstellung → Lesen.
+- **Rückgängig** statt Rückfragen: nach Markieren, Notiz, Thema, Merken, Lieblingen, Abhaken und beim Löschen von Verskarten, Gebeten, Themen, Leseweg-Fortschritt.
+- **Verlauf**: zuletzt geöffnete Kapitel auf der Startseite („Zuletzt“, „Alle“).
+- **Ruhiger Lesemodus**: Bildschirm bleibt beim Lesen an (bis 15 Min. ohne Berührung), Leisten weichen beim Runterscrollen. Beides abschaltbar.
+- **Übergänge**: Text folgt beim Wischen dem Finger, Kapitel gleiten herein, Dialoge blenden weich ein, Zurück stellt die Scrollposition wieder her. Mit „Bewegung reduzieren“ im System ist alles aus.
+- **EÜ-Import**: Anmerkungen (Absätze mit fetter Stellenangabe) und Verweise (Link an der Verszahl) erscheinen als grünes Symbol am Vers; Stellenangaben darin sind antippbar. Die Bucheinleitungen der EÜ stehen auf der Einführungsseite des Buchs (aufklappbar). Getestet mit einer Nachbau-EPUB im Aufbau der echten Datei; wohin die Links der echten Datei zeigen, ist noch nicht geprüft.
+
+Stand: SHELL `bibel-v13`.
+
 ## Einheitsübersetzung (eigene Datei)
 
 Die Einheitsübersetzung 2016 (© Katholische Bibelanstalt) ist **nicht** im Repository. Wer das E-Book als EPUB ohne Kopierschutz gekauft hat, lädt es in der App unter **Mehr → Einheitsübersetzung → EPUB-Datei importieren** (`eu.js`).

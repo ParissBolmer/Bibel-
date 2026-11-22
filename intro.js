@@ -59,6 +59,17 @@ async function viewIntro(key) {
   if (book.chapters) html += `<div class="toggle-row" style="margin-top:18px"><a class="btn pri" href="${readerHref(book, 1)}">${I.next}${esc(chLabel(book, 1)) === '1' ? 'Kapitel 1 lesen' : 'Lesen'}</a><a class="btn" href="${bookHref(book)}">Kapitelübersicht</a></div>`;
   html += `<p class="src">${esc(INTRO.source)}</p></article>`;
   view.innerHTML = html;
+  // Einleitung aus der importierten Einheitsübersetzung (nur auf diesem Gerät)
+  if (euMeta() && !x) {
+    try {
+      const d = await loadJSON(EU.URL), it = d._intro && d._intro[book.id];
+      if (it && it.length) {
+        const box = document.createElement('details'); box.className = 'euintro';
+        box.innerHTML = `<summary>Einleitung der Einheitsübersetzung</summary>${it.map(p => p.h ? `<h4>${esc(p.h)}</h4>` : `<p>${linkRefs(p.t)}</p>`).join('')}<p class="src">Aus deiner importierten Einheitsübersetzung (© Katholische Bibelanstalt), nur auf diesem Gerät.</p>`;
+        const src = $('.intro .src', view); if (src) src.before(box);
+      }
+    } catch (err) { /* ohne EÜ-Daten einfach ohne */ }
+  }
   // Schlüsselverse in der eingestellten Übersetzung nachladen (bei Extra-Texten gibt es keine)
   if (e.sv && e.sv.length) {
     try {

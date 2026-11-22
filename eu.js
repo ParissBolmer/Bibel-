@@ -137,11 +137,20 @@ const EU = (() => {
     // pend: Kapitelzahl gesehen, Vers 1 beginnt mit dem nächsten Text. Text vor der ersten Kapitel-/Verszahl
     // eines Buchs (z. B. die Einleitung der EÜ) wird nicht übernommen.
     let book = null, cur = null, ch = 0, pendingH = '', newPara = false, pend = false;
+    // Anmerkungen (Absatz mit fetter Stellenangabe), Einleitung vor Kapitel 1, Querverweise (Link an der Verszahl)
+    const notes = {}, intro = {}, xrefs = []; let introNew = true;
+    const introAdd = (s, h) => {
+      if (!book) return; const a = intro[book] = intro[book] || [];
+      if (h) { if (bookIdOf(h) !== book) a.push({ h }); introNew = true; return; }   // Buchtitel selbst nicht wiederholen
+      if (!/\S/.test(s) && (introNew || !a.length)) return;
+      if (introNew || !a.length || a[a.length - 1].h) { a.push({ t: '' }); introNew = false; }
+      a[a.length - 1].t += s;
+    };
     const startVerse = (c, v) => { pend = false; cur = { c, v, t: '' }; if (pendingH) { cur.h = pendingH; pendingH = ''; } if (newPara) { cur.p = 1; newPara = false; } books[book].push(cur); };
     // Unerwartete Kapitel-/Versnummer festhalten, mit Umfeld ohne Text (für den Strukturbericht)
     const jump = (n, what) => { if (!book) return; const per = diag.jumps.filter(j => j.b === book).length; if (per < 4 && diag.jumps.length < 120) diag.jumps.push({ b: book, what, ctx: ctxOf(n) }); };
-    const addText = s => { if (!book || !s) return; if (!cur) { if (!pend || !/\S/.test(s)) { if (!pend && /\S/.test(s)) pendingH = ''; return; } startVerse(ch, '1'); } cur.t += s; };   // Einleitungstext verwirft Überschriften davor
-    const setBook = id => { book = id; if (book) books[book] = books[book] || []; cur = null; ch = 0; pendingH = ''; pend = false; };
+    const addText = s => { if (!book || !s) return; if (!cur) { if (!pend || !/\S/.test(s)) { if (!pend && !ch) introAdd(s); if (!pend && /\S/.test(s)) pendingH = ''; return; } startVerse(ch, '1'); } cur.t += s; };   // Einleitungstext verwirft Überschriften davor
+    const setBook = id => { book = id; if (book) books[book] = books[book] || []; cur = null; ch = 0; pendingH = ''; pend = false; introNew = true; };
 
     for (let fi = 0; fi < spine.length; fi++) {
       if (progress) progress(`Lese Datei ${fi + 1} von ${spine.length} …`);
@@ -157,20 +166,28 @@ const EU = (() => {
           if (cls) diag.classes[tag + '.' + cls] = (diag.classes[tag + '.' + cls] || 0) + 1;
           if (id && anchors.has(id)) setBook(anchors.get(id));
           if (anchors.size && n.querySelectorAll && (/^h[1-6]$/.test(tag) || n.children.length)) for (const d of n.querySelectorAll('[id]')) { if (anchors.has(d.getAttribute('id')) && (/^h[1-6]$/.test(tag) || !n.textContent.trim())) setBook(anchors.get(d.getAttribute('id'))); }
-          if (tag === 'p' && isNotePara(n)) { diag.notes++; continue; }
+          if (tag === 'p' && isNotePara(n)) {
+            diag.notes++;
+            if (book && ch) {
+              const f = n.querySelector('strong, b'), lead = f.textContent.trim(), body = (n.textContent || '').replace(/\s+/g, ' ').trim().slice(lead.length).replace(/^\s*:?\s*/, '');
+              const m = lead.replace(/:\s*$/, '').match(/^(\d{1,3})(?:,\s?(\d{1,3}))?/);
+              if (m && body) { const c = m[2] ? +m[1] : ch, v = m[2] || m[1]; (notes[book] = notes[book] || []).push({ c, v, r: lead.replace(/:\s*$/, ''), t: body }); diag.noteTexts = (diag.noteTexts || 0) + 1; }
+            }
+            continue;
+          }
           if (tag === 'script' || tag === 'style' || tag === 'aside' || /footnote|endnote|noteref|rearnote/.test(etype) || SKIP_CLASS.test(cls)) { diag.notes++; continue; }
           const txt = (n.textContent || '').replace(/[\s\u200b\u00ad]+/g, '').replace(/[.:]$/, '');
           if (/^h[1-6]$/.test(tag)) {
             const bid = !anchors.size && bookIdOf(n.textContent);
             if (bid && (!book || bid !== book) && tag <= 'h2') { setBook(bid); continue; }
             if (/^\d{1,3}$/.test(txt) || /^(kapitel|psalm)\s*\d{1,3}$/i.test((n.textContent || '').trim())) { ch = +txt.replace(/\D/g, ''); cur = null; pend = true; diag.chapMarks++; continue; }
-            if (book) { const h = (n.textContent || '').replace(/\s+/g, ' ').trim(); if (h) pendingH = pendingH ? pendingH + ' · ' + h : h; }
+            if (book) { const h = (n.textContent || '').replace(/\s+/g, ' ').trim(); if (h) { pendingH = pendingH ? pendingH + ' · ' + h : h; if (!ch && !pend && !cur) introAdd('', h); } }
             continue;
           }
           if (book && (VERSE_CLASS.test(cls) || CHAP_CLASS.test(cls)) && !isNum(txt) && txt.length <= 8) { const k = tag + '.' + cls + ' ' + [...txt].map(c => /[0-9a-z]/i.test(c) ? c : 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')).join(' '); (diag.oddMarks = diag.oddMarks || {})[k] = ((diag.oddMarks || {})[k] || 0) + 1; }
           if (isNum(txt) && book && (n.children.length === 0 || inlineOnly(n))) {   // auch Zahl mit Link darin: <span class="fontx"><a/><a>8</a></span>
             if (CHAP_CLASS.test(cls) && !VERSE_CLASS.test(cls)) { const nc = parseInt(txt, 10); if (nc !== ch + 1) jump(n, 'Kapitel ' + ch + ' → ' + nc);
-              if (nc === 1 && books[book].length) { diag.introDropped = (diag.introDropped || 0) + books[book].length; books[book].length = 0; cur = null; }   // Zahlen aus der Einleitung vor Kapitel 1 verwerfen
+              if (nc === 1 && books[book].length) { diag.introDropped = (diag.introDropped || 0) + books[book].length; books[book].forEach(x => { introNew = true; introAdd(x.t); }); books[book].length = 0; cur = null; }   // Zahlen aus der Einleitung vor Kapitel 1: Text gehört zur Einleitung
               ch = nc; startVerse(ch, '1'); diag.chapMarks++; continue; }
             if (tag === 'sup' || VERSE_CLASS.test(cls)) {
               if (n.closest && n.closest('a') && /^[a-z*†]$/.test(txt)) { diag.notes++; continue; }
@@ -178,21 +195,41 @@ const EU = (() => {
               if (v === '1' && cur && cur.c === ch && cur.v !== '1' && !CHAP_CLASS.test(cls)) ch++;   // Kapitelwechsel ohne eigene Kapitelzahl
               if (cur && cur.c === ch && cur.v === v && !cur.t.trim()) { diag.verseMarks++; continue; }   // Kapitelzahl + Verszahl 1 direkt nacheinander
               if (cur && cur.c === ch && parseInt(v, 10) !== parseInt(cur.v, 10) + 1 && parseInt(v, 10) !== parseInt(cur.v, 10)) jump(n, 'Vers ' + ch + ',' + cur.v + ' → ' + ch + ',' + v);
-              startVerse(ch, v); diag.verseMarks++; continue;
+              startVerse(ch, v); diag.verseMarks++;
+              const xa = n.querySelector && n.querySelector('a[href*="#"]');   // Verszahl mit Link: Querverweis bzw. Anmerkung zu diesem Vers
+              if (xa) { const [xf, xh] = xa.getAttribute('href').split('#'); if (xh) xrefs.push({ v: cur, file: xf ? joinPath(dirOf(file), decodeURIComponent(xf)) : file, id: xh }); }
+              continue;
             }
           }
           if (tag === 'sup' && /^[a-z*†]$/.test(txt)) { diag.notes++; continue; }   // Fußnotenzeichen
-          if (tag === 'p' || tag === 'div' && n.querySelector && !n.querySelector('p')) { if (cur && cur.t.trim()) newPara = true; }
+          if (tag === 'p' || tag === 'div' && n.querySelector && !n.querySelector('p')) { if (cur && cur.t.trim()) newPara = true; introNew = true; }
           walk(n);
           if (tag === 'p' || tag === 'br' || tag === 'div' || tag === 'li') addText(' ');
         }
       };
       walk(doc.body || doc.documentElement);
     }
+    // Querverweise auflösen: Ziel des Links ist ein Absatz (Anmerkung oder Parallelstellen); Bibeltext als Ziel wird übergangen
+    diag.xrefLinks = xrefs.length; diag.xrefTexts = 0;
+    const byFile = {}; xrefs.forEach(x => (byFile[x.file] = byFile[x.file] || []).push(x));
+    for (const [f, list] of Object.entries(byFile)) {
+      let doc = null; try { const s = await z.text(f); if (s) doc = parseXml(s); } catch (e) {}
+      if (!doc) continue;
+      list.forEach(x => {
+        let el = null; try { el = doc.getElementById(x.id) || doc.querySelector(`[id="${x.id.replace(/"/g, '')}"]`); } catch (e) {}
+        if (!el) return;
+        let blk = el; while (blk.parentNode && blk.parentNode.nodeType === 1 && !/^(p|div|li|aside|td|dd)$/.test(blk.localName)) blk = blk.parentNode;
+        if (blk.querySelector && blk.querySelector('[class~="fontx"],[class~="big"]')) return;   // Rücksprung in den Bibeltext
+        const t = (blk.textContent || '').replace(/\s+/g, ' ').trim();
+        if (t && t.length < 1500) { x.v.x = x.v.x ? x.v.x + ' · ' + t : t; diag.xrefTexts++; }
+      });
+    }
     Object.values(books).forEach(arr => arr.forEach(v => { v.t = v.t.replace(/\s+/g, ' ').trim(); }));
     Object.keys(books).forEach(b => { books[b] = books[b].filter(v => v.t || v.h); if (!books[b].length) delete books[b]; });
+    Object.keys(intro).forEach(b => { intro[b] = intro[b].map(p => p.h ? p : { t: p.t.replace(/\s+/g, ' ').trim() }).filter(p => p.h || p.t); while (intro[b].length && intro[b][intro[b].length - 1].h) intro[b].pop(); if (!intro[b].some(p => p.t && p.t.length > 40)) delete intro[b]; });
+    diag.introBooks = Object.keys(intro).length;
     diag.classes = Object.entries(diag.classes).sort((a, b) => b[1] - a[1]).slice(0, 40);
-    return { books, diag };
+    return { books, notes, intro, diag };
   }
 
   /* ---------- Umrechnung auf die Zählung der App ---------- */
@@ -261,15 +298,15 @@ const EU = (() => {
     const tgt = flatT(tgtChs), src = srcVerses.map(s => Object.assign({ k: toks(s.t) }, s));
     const ops = align(tgt, src);
     if (!ops) return null;
-    const slot = tgt.map(() => ({ t: [], e: [], h: '', p: 0 }));
+    const slot = tgt.map(() => ({ t: [], e: [], h: '', p: 0, x: [] }));
     const orph = []; let prevI = -1, run = [];
     const flush = () => {
       if (!run.length) return;
       if (run.length >= 4 || prevI < 0) orph.push(run);
-      else run.forEach(j => { const s = slot[prevI]; s.t.push(src[j].t); s.e.push(lbl(src[j])); });
+      else run.forEach(j => { const s = slot[prevI]; s.t.push(src[j].t); s.e.push(lbl(src[j])); if (src[j].x) s.x.push(src[j].x); });
       run = [];
     };
-    const give = (i, j) => { const s = slot[i]; s.t.push(src[j].t); s.e.push(lbl(src[j])); if (src[j].h) s.h = s.h ? s.h + ' · ' + src[j].h : src[j].h; if (src[j].p) s.p = 1; };
+    const give = (i, j) => { const s = slot[i]; s.t.push(src[j].t); s.e.push(lbl(src[j])); if (src[j].h) s.h = s.h ? s.h + ' · ' + src[j].h : src[j].h; if (src[j].p) s.p = 1; if (src[j].x) s.x.push(src[j].x); };
     let merged = 0, split = 0, empty = 0, moved = 0;
     for (const o of ops) {
       if (o.op === 5) { run.push(o.j); continue; }
@@ -282,14 +319,16 @@ const EU = (() => {
     flush();
     if (orph.length && !orph[0].length) orph.shift();
     // Überhänge am Anfang: dem ersten Vers vorne anfügen
-    const chapters = tgtChs.map(() => ({ v: [], e: [], hs: {}, p: [] }));
+    const chapters = tgtChs.map(() => ({ v: [], e: [], hs: {}, p: [], x: {} }));
+    const pos = new Map();   // EÜ-Verszahl "c,v" -> [Kapitelindex, Versindex] in der App
     tgt.forEach((t, x) => {
       const C = chapters[t.c - 1], s = slot[x], vi = C.v.length;
       C.v.push(s.t.join(' ')); C.e.push(s.e[0] === '↑' ? '↑' : compress(s.e));
-      if (s.h) C.hs[vi] = s.h; if (s.p) C.p.push(vi);
+      if (s.h) C.hs[vi] = s.h; if (s.p) C.p.push(vi); if (s.x.length) C.x[vi] = s.x.join(' · ');
+      s.e.forEach(l => { if (l !== '↑' && !pos.has(l)) pos.set(l, [t.c - 1, vi]); });
     });
-    chapters.forEach((C, ci) => { C.l = String(ci + 1); if (!Object.keys(C.hs).length) delete C.hs; if (!C.p.length) delete C.p; });
-    return { chapters, orphans: orph.map(r => r.map(j => src[j])), rep: { merged, split, empty, moved, orphanVerses: orph.reduce((a, r) => a + r.length, 0) } };
+    chapters.forEach((C, ci) => { C.l = String(ci + 1); if (!Object.keys(C.hs).length) delete C.hs; if (!C.p.length) delete C.p; if (!Object.keys(C.x).length) delete C.x; });
+    return { chapters, pos, orphans: orph.map(r => r.map(j => src[j])), rep: { merged, split, empty, moved, orphanVerses: orph.reduce((a, r) => a + r.length, 0) } };
   }
 
   // Überhänge (z. B. Dan 3,24–90, Dan 13–14, Ester-Zusätze) in ein Zusatzbuch der App legen, blockweise bestes Kapitel suchen
@@ -349,6 +388,12 @@ const EU = (() => {
       const r = mapBook(tgt, src);
       if (!r) { rep.warn.push(`${id}: Zuordnung nicht möglich, Buch ausgelassen`); continue; }
       out[id] = r.chapters;
+      // Anmerkungen an den Vers der App hängen, zu dem ihre EÜ-Verszahl gehört
+      (raw.notes && raw.notes[id] || []).forEach(n => {
+        const at = r.pos.get(n.c + ',' + n.v) || r.pos.get(n.c + ',' + parseInt(n.v, 10));
+        if (!at) { rep.notesLost = (rep.notesLost || 0) + 1; return; }
+        const C = out[id][at[0]]; (C.n = C.n || {})[at[1]] = (C.n[at[1]] || []).concat([{ r: n.r, t: n.t }]); rep.notes = (rep.notes || 0) + 1;
+      });
       if (r.orphans.length) { if (addPool[id]) addPool[id].push(...r.orphans); else r.orphans.forEach(o => { rep.warn.push(`${id}: ${o.length} Verse ohne Gegenstück (${lbl(o[0])}–${lbl(o[o.length - 1])}) an Vers davor angehängt`); }); }
       if (r.orphans.length && !addPool[id]) appendOrphans(out[id], r.orphans, tgt);
       rep.books.push(Object.assign({ id, src: src.length }, r.rep));
@@ -361,6 +406,9 @@ const EU = (() => {
       r.lost.forEach(b => rep.warn.push(`${add}: Abschnitt ${lbl(b[0])}–${lbl(b[b.length - 1])} nicht zugeordnet`));
     }
     Object.keys(raw.books).forEach(id => { if (![...canonIds, ...apoIds].includes(id)) rep.extra.push(id); });
+    // Einleitungen der EÜ (Text vor Kapitel 1) unter eigenem Schlüssel; Buchkennungen beginnen nie mit „_“
+    if (raw.intro && Object.keys(raw.intro).length) { out._intro = raw.intro; rep.intros = Object.keys(raw.intro).length; }
+    rep.xrefs = Object.values(out).reduce((a, chs) => a + (Array.isArray(chs) ? chs.reduce((b, C) => b + (C.x ? Object.keys(C.x).length : 0), 0) : 0), 0);
     return { data: out, rep };
   }
   function chunk(vs) { const out = []; let cur = []; vs.forEach((v, x) => { const p = vs[x - 1]; if (p && !(p.c === v.c)) { out.push(cur); cur = []; } cur.push(v); }); if (cur.length) out.push(cur); return out; }

@@ -629,3 +629,11 @@ dialog[open]::backdrop{animation:fadeIn .2s ease-out}
 .btn.pop{animation:pop .35s ease}
 .btn.done svg{transition:transform .2s}
 @media (prefers-reduced-motion:reduce){#view.in-f,#view.in-l,#view.in-r,dialog[open],dialog[open]::backdrop,.btn.pop{animation:none}}
+/* EÜ: Anmerkungen, Verweise, Einleitung */
+.fnm.eunb svg{stroke:var(--verd)}
+.eunote{font-size:15px;line-height:1.55;display:grid;gap:8px}
+.eunote p{margin:0}.eunote a{color:var(--lapis);font-weight:600;text-decoration:none;border-bottom:1px solid var(--lapis-soft)}
+.euintro{margin:18px 0;border:1px solid var(--line);border-radius:14px;padding:4px 14px}
+.euintro summary{cursor:pointer;font-weight:700;padding:10px 0;color:var(--verd)}
+.euintro h4{margin:14px 0 4px;font-size:15px}.euintro p{line-height:1.6}
+.euintro a{color:var(--lapis)}

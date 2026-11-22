@@ -350,7 +350,9 @@ function verseHtml(book, ch, i, text) {
   if (tags.length || S.notes[k] || S.stars[k]) {
     extra = `<span class="vm">${S.stars[k] ? `<span class="star" title="Gemerkt">${I.star}</span>` : ''}${S.notes[k] ? `<span title="Notiz">${I.note}</span>` : ''}${tags.map(id => `<b style="background:${TAG_COLORS[S.tags[id].c] || TAG_COLORS[0]}">${esc(S.tags[id].n)}</b>`).join('')}</span>`;
   }
-  return `<span class="v ${m.c ? 'c' + m.c : ''}" data-v="${v}" id="v${v}">${hideNum ? '' : `<sup>${v}</sup>`}${t}</span>${extra} `;
+  const C = R && R.book === book && R.ch === ch ? R.chapters[ch - 1] : null;
+  const eun = C && ((C.n && C.n[i]) || (C.x && C.x[i])) ? `<button class="fnm eunb" data-eun="${i}" aria-label="Anmerkung und Verweise der Einheitsübersetzung">${I.fn}</button>` : '';
+  return `<span class="v ${m.c ? 'c' + m.c : ''}" data-v="${v}" id="v${v}">${hideNum ? '' : `<sup>${v}</sup>`}${t}${eun}</span>${extra} `;
 }
 async function viewReader(book, ch, focusV, focusV2, ctx) {
   setTab('read'); setBodyKind(book.kind); editMode = false;
@@ -358,8 +360,9 @@ async function viewReader(book, ch, focusV, focusV2, ctx) {
   const src = srcOf(book);
   if (book.kind === 'x') await loadExtDe();
   const deBook = book.kind === 'x' && EXTDE && EXTDE.books[book.id] || null;
-  const trBtn = book.kind === 'c' ? `<button class="chip" id="trbtn" aria-label="Übersetzung wechseln">${ageDot(src.tr)}${esc(trName(src.tr))}</button>`
-    : book.kind === 'a' ? `<span class="chip">${ageDot(src.tr)}${esc(trName(src.tr))}</span>`
+  const trShort = code => code === 'eu' ? 'EÜ' : trName(code);   // oben im Leser knapp, damit der Titel Platz hat
+  const trBtn = book.kind === 'c' ? `<button class="chip" id="trbtn" aria-label="Übersetzung wechseln: ${esc(trName(src.tr))}">${ageDot(src.tr)}${esc(trShort(src.tr))}</button>`
+    : book.kind === 'a' ? `<span class="chip" title="${esc(trName(src.tr))}">${ageDot(src.tr)}${esc(trShort(src.tr))}</span>`
     : deBook ? `<button class="chip" id="xdebtn" aria-label="Sprache wechseln: ${S.set.xde ? 'Deutsch (KI-Übertragung)' : 'Englisch'}">${S.set.xde ? 'Deutsch (KI)' : 'English'}</button>` : '';
   setTop(`<a class="iconbtn" href="${bookHref(book)}" aria-label="Kapitelübersicht">${I.grid}</a>
     <h1><button id="chpick" aria-label="Kapitel wählen">${esc(book.name)}${/^\d+$/.test(chLabel(book, ch)) ? ' ' + ch : ''}</button></h1>${trBtn}
@@ -445,7 +448,8 @@ async function viewReader(book, ch, focusV, focusV2, ctx) {
     const n = chRegCount(book, ch), b = $('#chreg');
     if (R && R.book === book && R.ch === ch && n && b) { b.textContent = `Personen und Orte in diesem Kapitel (${n})`; b.classList.remove('hidden'); b.onclick = () => chRegDialog(book, ch); }
   }).catch(() => {});
-  $$('.fnm', view).forEach(b => b.onclick = e => {
+  $$('.eunb', view).forEach(b => b.onclick = e => { e.stopPropagation(); euNoteDialog(book, ch, +b.dataset.eun); });
+  $$('.fnm:not(.eunb)', view).forEach(b => b.onclick = e => {
     e.stopPropagation();
     const v = +b.closest('.v').dataset.v;
     openDlg(`<h3>Worterklärung zu ${esc(refText(book, ch, v))}</h3><p class="fnt">${esc(b.dataset.fn)}</p><div class="row"><button class="btn" data-close>Schließen</button></div>`);
@@ -1118,6 +1122,30 @@ async function downloadAll(code) {
   try { await loadJSON(`${code}.json`); if (p) p.textContent = `${name} ist jetzt offline verfügbar.`; }
   catch (e) { if (p) p.textContent = `${name} konnte nicht geladen werden – Internetverbindung prüfen.`; }
 }
+/* ---------------- Anmerkungen und Querverweise der EÜ ---------------- */
+// Stellenangaben wie „Dtn 6,4“, „1 Kor 13,4–7“ oder „Joh 3,16; 4,1“ antippbar machen (Text wird vorher maskiert)
+function linkRefs(text) {
+  const s = esc(text); let last = null;
+  return s.replace(/(?:\b([1-3])\s?)?\b([A-ZÄÖÜ][a-zäöüë]{1,8})\.?\s(\d{1,3}),\s?(\d{1,3})(?:\s?[–-]\s?(\d{1,3}))?|(;\s?)(\d{1,3}),\s?(\d{1,3})(?:\s?[–-]\s?(\d{1,3}))?/g, (m, num, name, c, v1, v2, semi, c2, w1, w2) => {
+    let q, pre = '';
+    if (name) { q = `${num ? num + ' ' : ''}${name.replace(/ë/g, 'e')} ${c},${v1}${v2 ? '-' + v2 : ''}`; }
+    else if (last) { pre = semi; q = `${last} ${c2},${w1}${w2 ? '-' + w2 : ''}`; }
+    else return m;
+    let r = null; try { r = Refs.resolve(q).find(x => x.kind === 'ref' && !x.ambiguous); } catch (e) {}
+    if (!r) { if (name) last = null; return m; }
+    if (name) last = `${num ? num + ' ' : ''}${name.replace(/ë/g, 'e')}`;
+    return `${pre}<a href="${r.href}">${pre ? m.slice(pre.length) : m}</a>`;
+  });
+}
+function euNoteDialog(book, ch, i) {
+  const C = R && R.chapters[ch - 1]; if (!C) return;
+  const notes = (C.n && C.n[i]) || [], x = C.x && C.x[i];
+  openDlg(`<h3>${esc(refText(book, ch, i + 1))} · Einheitsübersetzung</h3>
+    ${notes.length ? `<div class="eunote">${notes.map(n => `<p><b>${esc(n.r)}:</b> ${linkRefs(n.t)}</p>`).join('')}</div>` : ''}
+    ${x && !notes.some(n => x.includes(n.t)) ? `<p class="muted" style="margin:0">Verweis</p><div class="eunote">${linkRefs(x)}</div>` : ''}
+    <p class="muted" style="font-size:12.5px;margin:0">Verszahlen in Anmerkungen folgen der Einheitsübersetzung. Stellenangaben sind antippbar.</p>
+    <div class="row"><button class="btn" data-close>Schließen</button></div>`, d => { $$('.eunote a', d).forEach(a => a.onclick = () => dlg.close()); });
+}
 /* ---------------- Eigene Übersetzung (EÜ) importieren ---------------- */
 function euSection() {
   const m = euMeta();
@@ -1149,7 +1177,7 @@ async function euImport(file) {
     say('Lade Luther und Menge zum Abgleich …');
     const [lut, men] = await Promise.all([loadJSON('lut.json'), loadJSON('men.json')]);
     const { data, rep } = await EU.build(raw, lut, men, CAT, say);
-    const meta = { date: new Date().toISOString(), file: file.name, books: Object.keys(data), rep };
+    const meta = { date: new Date().toISOString(), file: file.name, books: Object.keys(data).filter(k => !k.startsWith('_')), rep };
     say('Speichern …');
     await EU.save(data, meta); fileCache.delete(EU.URL);
     S.set.tr = 'eu'; save(); searchState.results = null;
@@ -1180,7 +1208,7 @@ function euReport(m) {
     : (b.merged || b.split || b.empty || b.moved || b.orphanVerses) ? `<tr><td>${esc(nm(b.id))}</td><td>${b.moved || ''}</td><td>${b.merged || ''}</td><td>${b.split || ''}</td><td>${(b.empty || 0) + (b.orphanVerses || 0) || ''}</td></tr>` : '').join('');
   const same = r.books.filter(b => b.total === undefined && !(b.merged || b.split || b.empty || b.moved || b.orphanVerses)).length;
   openDlg(`<h3>Prüfbericht Einheitsübersetzung</h3>
-    <p>${r.books.length} Bücher übernommen, davon ${same} mit genau gleicher Verszählung wie in der App.${r.missing.length ? ` Nicht gefunden: ${esc(r.missing.map(nm).join(', '))} – dort bleibt der bisherige Text.` : ''}</p>
+    <p>${r.books.length} Bücher übernommen, davon ${same} mit genau gleicher Verszählung wie in der App. Dazu ${r.notes || 0} Anmerkungen${r.notesLost ? ` (${r.notesLost} ohne passenden Vers)` : ''}, ${r.xrefs || 0} Verse mit Verweis und ${r.intros || 0} Bucheinleitungen.${r.missing.length ? ` Nicht gefunden: ${esc(r.missing.map(nm).join(', '))} – dort bleibt der bisherige Text.` : ''}</p>
     ${rows ? `<p class="muted">Abweichungen – versch.: andere Verszahl, zus.: zwei EÜ-Verse in einem Vers der App, geteilt: ein EÜ-Vers über zwei Verse der App, leer: ohne Gegenstück.</p><div class="tblwrap"><table class="eurep"><tr><th>Buch</th><th>versch.</th><th>zus.</th><th>geteilt</th><th>leer</th></tr>${rows}</table></div>` : ''}
     ${r.warn.length ? `<p class="muted">Hinweise:</p><ul>${r.warn.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
     <p class="muted">Lesestand, Markierungen und Notizen hängen weiter an der Verszählung der App und bleiben unverändert.</p>
