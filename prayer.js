@@ -75,7 +75,7 @@ function prayerDialog(id, pre) {
       if (location.hash.startsWith('#/gebet')) viewPrayers();
     };
     const del = $('#pdel', d);
-    if (del) del.onclick = () => { if (!confirm('Dieses Anliegen wirklich löschen?')) return; S.prayers = S.prayers.filter(x => x.id !== id); save(); dlg.close(); viewPrayers(); };
+    if (del) del.onclick = () => { dlg.close(); undoable('Anliegen gelöscht', () => { S.prayers = S.prayers.filter(x => x.id !== id); }); refreshView(); };
   });
 }
 

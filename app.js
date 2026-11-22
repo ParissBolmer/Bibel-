@@ -42,31 +42,44 @@ const I = {
   time: '<svg viewBox="0 0 24 24"><path d="M12 3v18"/><circle cx="12" cy="7" r="2"/><circle cx="12" cy="17" r="2"/><path d="M14 7h6M4 17h6"/></svg>',
   people: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.4-3.2 2.6-5 5.5-5s5.1 1.8 5.5 5"/><path d="M16 5.2a3 3 0 0 1 0 5.6M17.5 14.3c2 .5 3.2 2.2 3.5 4.7"/></svg>',
   book: '<svg viewBox="0 0 24 24"><path d="M5 4.5h9.5A2.5 2.5 0 0 1 17 7v13H7.5A2.5 2.5 0 0 1 5 17.5z"/><path d="M5 17.5A2.5 2.5 0 0 1 7.5 15H17M17 7h2v13h-2"/></svg>',
+  speak: '<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13M16 5.5v13"/></svg>',
+  prev: '<svg viewBox="0 0 24 24"><path d="M6 5.5v13M18 5.5L9 12l9 6.5z"/></svg>',
+  skip: '<svg viewBox="0 0 24 24"><path d="M18 5.5v13M6 5.5L15 12l-9 6.5z"/></svg>',
+  hist: '<svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9M12 8v4.5l3 2"/></svg>',
 };
 
 /* ---------------- Zustand ---------------- */
 // V2 erweitert das Format nur: fav (Lieblingskapitel), plans (Lesepläne), prayers (Gebetsliste), set.weekGoal;
 // Sitzung 2: cards (Verskarten), paths (Fortschritt Themen-Lesewege), set.newPerDay, set.cmp (Vergleich).
 // Sitzung 3: set.ents (Namen im Luthertext antippbar), set.xde (deutsche KI-Übertragung bei Extra-Texten, falls vorhanden). Zeitleiste und Register sind reine Nachschlagedaten und legen nichts im Zustand ab.
-const DEFAULT = () => ({ v: 1, read: {}, marks: {}, notes: {}, stars: {}, tags: {}, fav: {}, plans: [], prayers: [], cards: [], paths: {},
-  set: { tr: 'lut', size: 19, lh: 1.72, theme: 'auto', seg: 'AT', oneper: false, vnum: 'dezent', just: false, wide: false, weekGoal: 5, newPerDay: 1, ents: false, xde: false }, last: null });
+// Version 3: hist (Verlauf zuletzt geöffneter Kapitel), set.bkEvery/bkDate/bkSnooze (Sicherungs-Erinnerung),
+// set.autoread (automatisch abhaken), set.wake (Bildschirm an), set.hidebars (Leisten ausblenden), set.tts* (Vorlesen).
+const DEFAULT = () => ({ v: 1, read: {}, marks: {}, notes: {}, stars: {}, tags: {}, fav: {}, plans: [], prayers: [], cards: [], paths: {}, hist: [],
+  set: { tr: 'lut', size: 19, lh: 1.72, theme: 'auto', seg: 'AT', oneper: false, vnum: 'dezent', just: false, wide: false, weekGoal: 5, newPerDay: 1, ents: false, xde: false,
+    bkEvery: 14, bkDate: '', bkSnooze: '', autoread: true, wake: true, hidebars: true, ttsRate: 1, ttsVoice: '', ttsNext: true }, last: null });
 // Älteres oder importiertes Format auf den aktuellen Stand bringen (fehlende Felder ergänzen, falsche Typen glätten)
 function normalizeState(d) {
   const o = Object.assign(DEFAULT(), d || {});
   o.set = Object.assign(DEFAULT().set, o.set || {});
   o.set.ents = o.set.ents === true; o.set.xde = o.set.xde === true;
   ['read', 'marks', 'notes', 'stars', 'tags', 'fav', 'paths'].forEach(k => { if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {}; });
-  ['plans', 'prayers', 'cards'].forEach(k => { if (!Array.isArray(o[k])) o[k] = []; });
+  ['plans', 'prayers', 'cards', 'hist'].forEach(k => { if (!Array.isArray(o[k])) o[k] = []; });
+  o.hist = o.hist.filter(h => h && h.bk && h.ch).slice(0, 30);
   o.cards = o.cards.filter(c => c && c.id && Array.isArray(c.t));
   o.cards.forEach(c => { c.hard = c.hard || {}; c.hist = c.hist || []; c.st = c.st || 0; c.lv = c.lv || 0; });
   o.plans.forEach(p => { p.done = p.done || {}; p.skip = p.skip || {}; p.since = p.since || p.start; });
   return o;
 }
-let S;
-try { S = normalizeState(JSON.parse(localStorage.getItem(KEY) || 'null')); }
+let S, hadState = false;
+try { const raw = localStorage.getItem(KEY); hadState = !!raw; S = normalizeState(JSON.parse(raw || 'null')); }
 catch (e) { S = DEFAULT(); }
 let saveTimer;
-function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Speichern fehlgeschlagen – Speicher voll?'); } }, 120); }
+function saveNow() { clearTimeout(saveTimer); try { localStorage.setItem(KEY, JSON.stringify(S)); Safe.daily(S); } catch (e) { toast('Speichern fehlgeschlagen – Speicher voll? Bitte unter „Mehr → Sichern“ eine Sicherung exportieren.'); } }
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 120); }
+addEventListener('pagehide', saveNow);   // beim Schließen nichts verlieren
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
 function applySettings() {
   const r = document.documentElement;
   if (S.set.theme === 'auto') delete r.dataset.theme; else r.dataset.theme = S.set.theme;
@@ -140,7 +153,12 @@ function readCount(book) { let n = 0; for (let c = 1; c <= book.chapters; c++) i
 
 /* ---------------- UI-Helfer ---------------- */
 const topEl = $("#top"), view = $('#view'), sheet = $('#sheet'), dlg = $('#dlg');
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 2200); }
+// Hinweis oben; act = { label, fn } zeigt eine Schaltfläche (z. B. „Rückgängig“) und bleibt länger stehen
+function toast(msg, act) {
+  const t = $('#toast'); t.textContent = msg; t.classList.toggle('act', !!act);
+  if (act) { const b = document.createElement('button'); b.className = 'tact'; b.textContent = act.label; b.onclick = () => { t.classList.remove('show', 'act'); clearTimeout(t._t); act.fn(); }; t.append(b); }
+  t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show', 'act'), act ? 6000 : 2200);
+}
 function setTop(html) { topEl.innerHTML = html; }
 function setTab(tab) { $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab)); }
 function setBodyKind(kind) { document.body.classList.toggle('apo', kind === 'a'); document.body.classList.toggle('ext', kind === 'x'); }
@@ -157,9 +175,21 @@ dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 function route() {
   closeSheet();
   if (dlg.open) dlg.close();
+  // Zurück erkennen: jeder Verlaufseintrag bekommt eine laufende Nummer
+  const st = history.state; let back = false;
+  if (st && typeof st.i === 'number') { back = st.i < navIdx; navIdx = st.i; } else { navIdx++; history.replaceState({ i: navIdx }, ''); }
+  curHash = location.hash;
+  const quiet = quietRoute; quietRoute = false;
+  const dir = back ? 'fade' : (navDir || 'fade'); navDir = '';
+  const y = back ? (scrollMemo.get(curHash) || 0) : 0;
+  if (!quiet) window.scrollTo(0, 0);
+  stopAutoRead(); Calm.route(); Speak.onRoute();
+  const res = dispatch();
+  Promise.resolve(res).then(() => { if (y) scrollTo(0, y); if (!quiet) playIn(dir); }).catch(() => {});
+}
+function dispatch() {
   const h = decodeURIComponent(location.hash.slice(1) || '/');
   const p = h.split('/').filter(Boolean);
-  window.scrollTo(0, 0);
   if (p[0] === 'b' && BOOK[p[1]]) return viewBook(BOOK[p[1]]);
   if (p[0] === 'r' && BOOK[p[1]]) { const vs = (p[3] || '').split('-'); return viewReader(BOOK[p[1]], +p[2] || 1, +vs[0] || 0, +vs[1] || 0, p[4] || ''); }
   if (p[0] === 'plaene') return viewPlans();
@@ -222,7 +252,7 @@ function viewHome() {
     const b = BOOK[S.last.bk];
     html += `<a class="resume" href="${readerHref(b, S.last.ch)}"><div><b>${esc(b.name)} ${esc(chLabel(b, S.last.ch))}</b><span>Weiterlesen</span></div>${I.next}</a>`;
   }
-  html += rhythmHtml() + plansHomeHtml() + cardsHomeHtml() + pathsHomeHtml() + `<div class="shortcuts"><a href="#/plaene">${I.cal}Pläne${S.plans.length ? ' · ' + S.plans.length : ''}</a><a href="#/karten">${I.cards}Verse${S.cards.length ? ' · ' + activeCards().length : ''}</a><a href="#/wege">${I.path}Lesewege</a><a href="#/zeit">${I.time}Zeitleiste</a><a href="#/register">${I.people}Personen und Orte</a><a href="#/lieblinge">${I.star}Lieblinge${Object.keys(S.fav).length ? ' · ' + Object.keys(S.fav).length : ''}</a><a href="#/gebet">${I.pray}Gebete${openPrayers().length ? ' · ' + openPrayers().length : ''}</a></div>`;
+  html += backupBanner() + histHtml() + rhythmHtml() + plansHomeHtml() + cardsHomeHtml() + pathsHomeHtml() + `<div class="shortcuts"><a href="#/plaene">${I.cal}Pläne${S.plans.length ? ' · ' + S.plans.length : ''}</a><a href="#/karten">${I.cards}Verse${S.cards.length ? ' · ' + activeCards().length : ''}</a><a href="#/wege">${I.path}Lesewege</a><a href="#/zeit">${I.time}Zeitleiste</a><a href="#/register">${I.people}Personen und Orte</a><a href="#/lieblinge">${I.star}Lieblinge${Object.keys(S.fav).length ? ' · ' + Object.keys(S.fav).length : ''}</a><a href="#/gebet">${I.pray}Gebete${openPrayers().length ? ' · ' + openPrayers().length : ''}</a></div>`;
   html += `<div class="seg" role="tablist">${SEGS.map(([k, n]) => `<button class="chip ${k === seg ? 'on' : ''}" data-seg="${k}" role="tab" aria-selected="${k === seg}">${n}</button>`).join('')}</div>`;
   html += `<div class="tally"><strong>${rd}</strong> von ${tot} Kapiteln gelesen</div><div class="bar"><i style="width:${tot ? (100 * rd / tot).toFixed(1) : 0}%"></i></div>`;
   if (seg !== 'EXT') html += `<p class="agelegend">${ageDot('eu')}heutige Übersetzung (EÜ 2016)<br>${ageDot('lut')}ältere Übersetzung (1905–1951), schwerer zu lesen${euMeta() ? '' : '<br><span class="muted">Mit der Einheitsübersetzung (Mehr → Einheitsübersetzung) werden die Bücher grün.</span>'}</p>`;
@@ -251,6 +281,8 @@ function viewHome() {
   $('#jumpbtn').onclick = jumpDialog;
   const rh = $('#rhythm'); if (rh) rh.onclick = goalDialog;
   bindPlansHome(view);
+  bindBackupBanner(view);
+  bindHist(view);
 }
 
 /* ---------------- Buchseite ---------------- */
@@ -287,7 +319,7 @@ function viewBook(book) {
   view.innerHTML = html;
   const e = $('#edit'); if (e) e.onclick = () => { editMode = !editMode; viewBook(book); };
   const all = $('#all'); if (all) all.onclick = () => { for (let c = 1; c <= book.chapters; c++) S.read[ckey(book, c)] ||= today(); save(); afterReadChange(); viewBook(book); };
-  const none = $('#none'); if (none) none.onclick = () => { if (!confirm(`Alle Gelesen-Markierungen in ${book.name} entfernen?`)) return; for (let c = 1; c <= book.chapters; c++) delete S.read[ckey(book, c)]; save(); viewBook(book); };
+  const none = $('#none'); if (none) none.onclick = () => { undoable(`Gelesen-Markierungen in ${book.name} entfernt`, () => { for (let c = 1; c <= book.chapters; c++) delete S.read[ckey(book, c)]; }); refreshView(); };
   $$('[data-ch]', view).forEach(b => b.onclick = () => {
     const k = ckey(book, +b.dataset.ch);
     if (S.read[k]) delete S.read[k]; else S.read[k] = today();
@@ -331,7 +363,7 @@ async function viewReader(book, ch, focusV, focusV2, ctx) {
     : deBook ? `<button class="chip" id="xdebtn" aria-label="Sprache wechseln: ${S.set.xde ? 'Deutsch (KI-Übertragung)' : 'Englisch'}">${S.set.xde ? 'Deutsch (KI)' : 'English'}</button>` : '';
   setTop(`<a class="iconbtn" href="${bookHref(book)}" aria-label="Kapitelübersicht">${I.grid}</a>
     <h1><button id="chpick" aria-label="Kapitel wählen">${esc(book.name)}${/^\d+$/.test(chLabel(book, ch)) ? ' ' + ch : ''}</button></h1>${trBtn}
-    <button class="iconbtn" id="aa" aria-label="Darstellung">${I.aa}</button>`);
+    ${Speak.ok ? `<button class="iconbtn" id="ttsbtn" aria-label="Vorlesen">${I.speak}</button>` : ''}<button class="iconbtn" id="aa" aria-label="Darstellung">${I.aa}</button>`);
   view.innerHTML = `<div class="reader"><p class="muted">${fileCache.has(src.url) ? 'Lädt …' : 'Lädt ' + esc(book.kind === 'x' ? 'die außerkanonischen Schriften' : trName(src.tr)) + ' (beim ersten Mal einige MB, danach offline) …'}</p></div>`;
   let chapters;
   try { chapters = await chaptersOf(book); }
@@ -346,7 +378,7 @@ async function viewReader(book, ch, focusV, focusV2, ctx) {
   if (ctx && !PLANS) { try { await loadPlans(); } catch (e) {} }
   const PC = planCtx(ctx, book, ch);
   R = { book, ch, nCh, chapters: DE ? chapters.map((c, i) => i === ch - 1 ? C : c) : chapters, sel: new Set(), ctx: PC ? ctx : '' };
-  S.last = { bk: book.key, ch }; save();
+  S.last = { bk: book.key, ch }; recordHist(book, ch); save();
   const isRead = !!S.read[ckey(book, ch)];
   const lab = chLabel(book, ch);
   const dc = book.kind !== 'x', num = /^\d+$/.test(lab) ? lab : lab.replace(/^(\D+)\s(\d+)$/, '$2');
@@ -374,24 +406,30 @@ async function viewReader(book, ch, focusV, focusV2, ctx) {
     <button class="btn hidden" id="chreg"></button>
     <button class="btn ${isRead ? 'done' : 'pri'}" id="markread">${I.check}${isRead ? 'Gelesen – rückgängig machen' : PC ? (PC.i < PC.chs.length - 1 ? 'Gelesen – weiter im Plan' : 'Gelesen – Tag abschließen') : 'Kapitel als gelesen markieren'}</button>
     <div class="toggle-row" style="justify-content:space-between">
-      ${ch > 1 ? `<a class="btn" href="${readerHref(book, ch - 1)}">${I.back}${esc(chLabel(book, ch - 1))}</a>` : '<span></span>'}
-      ${ch < nCh ? `<a class="btn" href="${readerHref(book, ch + 1)}">${esc(chLabel(book, ch + 1))}${I.next}</a>` : nextBookLink(book)}
+      ${ch > 1 ? `<a class="btn" data-dir="prev" href="${readerHref(book, ch - 1)}">${I.back}${esc(chLabel(book, ch - 1))}</a>` : '<span></span>'}
+      ${ch < nCh ? `<a class="btn" data-dir="next" href="${readerHref(book, ch + 1)}">${esc(chLabel(book, ch + 1))}${I.next}</a>` : nextBookLink(book)}
     </div></div></div>`;
   view.innerHTML = html;
-  $('#markread').onclick = async () => {
-    const k = ckey(book, ch);
-    if (S.read[k]) { delete S.read[k]; save(); viewReader(book, ch, 0, 0, R.ctx); return; }
-    S.read[k] = today(); save();
-    const fresh = await afterReadChange(true);
-    if (PC) {   // im Plan: nächstes Kapitel des Tages, nach dem letzten zurück zum Plan
-      if (PC.i < PC.chs.length - 1) { const nx = PC.chs[PC.i + 1]; toast(`${book.short} ${lab} gelesen`); location.hash = readerHref(BOOK[nx.bk], nx.ch, 0, 0, R.ctx); }
-      else { toast(PC.inst.done[PC.d] ? `Tag ${PC.d} fertig` : `${book.short} ${lab} gelesen`); location.hash = `#/plan/${PC.plan.id}`; }
-      return;
-    }
-    if (fresh.length) toast(fresh.length === 1 ? `Plan „${fresh[0].plan.name}“: Tag ${fresh[0].day} fertig` : `${fresh.length} Plantage fertig`);
-    if (ch < nCh) { if (!fresh.length) toast(`${book.short} ${lab} gelesen`); location.hash = readerHref(book, ch + 1); }
-    else { if (!fresh.length) toast(`${book.name} ${lab} gelesen`); viewReader(book, ch); }
+  // im Plan: nächstes Kapitel des Tages, nach dem letzten zurück zum Plan
+  const planNext = b4 => {
+    const say = m => b4 ? undoToast(m, b4) : toast(m);
+    if (PC.i < PC.chs.length - 1) { const nx = PC.chs[PC.i + 1]; say(`${book.short} ${lab} gelesen`); goChapter('next', readerHref(BOOK[nx.bk], nx.ch, 0, 0, R.ctx)); }
+    else { say(PC.inst.done[PC.d] ? `Tag ${PC.d} fertig` : `${book.short} ${lab} gelesen`); location.hash = `#/plan/${PC.plan.id}`; }
   };
+  $('#markread').onclick = async () => {
+    const k = ckey(book, ch), btn = $('#markread');
+    if (S.read[k] && PC && btn.classList.contains('pop')) { planNext(); return; }   // gerade automatisch abgehakt: weiter im Plan
+    const b4 = snapS();
+    if (S.read[k]) { delete S.read[k]; save(); await viewReader(book, ch, 0, 0, R.ctx); undoToast('Gelesen-Markierung entfernt', b4); return; }
+    S.read[k] = today(); save(); stopAutoRead();
+    const fresh = await afterReadChange(true);
+    if (PC) { planNext(b4); return; }
+    const msg = fresh.length === 1 ? `${book.short} ${lab} gelesen · Plan „${fresh[0].plan.name}“: Tag ${fresh[0].day} fertig` : fresh.length ? `${book.short} ${lab} gelesen · ${fresh.length} Plantage fertig` : `${ch < nCh ? book.short : book.name} ${lab} gelesen`;
+    undoToast(msg, b4);
+    if (ch < nCh) goChapter('next', readerHref(book, ch + 1)); else viewReader(book, ch);
+  };
+  $$('[data-dir]', view).forEach(a => a.onclick = () => { navDir = a.dataset.dir; });
+  const tts = $('#ttsbtn'); if (tts) tts.onclick = () => Speak.topButton();
   $('#favtop').onclick = () => favTap(book, ch);
   $('#chpick').onclick = () => chapterPicker(book);
   $('#aa').onclick = displayDialog;
@@ -412,6 +450,8 @@ async function viewReader(book, ch, focusV, focusV2, ctx) {
     const v = +b.closest('.v').dataset.v;
     openDlg(`<h3>Worterklärung zu ${esc(refText(book, ch, v))}</h3><p class="fnt">${esc(b.dataset.fn)}</p><div class="row"><button class="btn" data-close>Schließen</button></div>`);
   });
+  setupAutoRead(book, ch, C, PC);
+  Speak.onReader();
   if (focusV) {
     const el = $('#v' + focusV);
     if (el) { el.scrollIntoView({ block: 'center' }); for (let v = focusV; v <= (focusV2 || focusV); v++) { const e = $('#v' + v); if (e) e.classList.add('flash'); } }
@@ -437,7 +477,7 @@ function favDialog(book, ch) {
       S.fav[k] = +b.dataset.col; S.set.favc = S.fav[k]; save(); paintFav(book, ch);
       $$('[data-col]', d).forEach(x => x.classList.toggle('on', x === b));
     });
-    $('#funfav', d).onclick = () => { delete S.fav[k]; save(); dlg.close(); paintFav(book, ch); if (location.hash === '#/lieblinge') viewFavs(); toast('Aus den Lieblingen entfernt'); };
+    $('#funfav', d).onclick = () => { dlg.close(); undoable('Aus den Lieblingen entfernt', () => { delete S.fav[k]; }); paintFav(book, ch); if (location.hash === '#/lieblinge') refreshView(); };
   });
 }
 function nextBookLink(book) {
@@ -445,16 +485,140 @@ function nextBookLink(book) {
   const i = list.indexOf(book), nb = list[i + 1];
   return nb ? `<a class="btn" href="${readerHref(nb, 1)}">${esc(nb.name)}${I.next}</a>` : '<span></span>';
 }
-// Wischen zum Blättern
-let tx = 0, ty = 0;
-view.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
-view.addEventListener('touchend', e => {
-  if (!R || !location.hash.startsWith('#/r/') || sheet.classList.contains('open')) return;
-  const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
-  if (Math.abs(dx) > 80 && Math.abs(dy) < 50) {
-    if (dx < 0 && R.ch < R.nCh) location.hash = readerHref(R.book, R.ch + 1);
-    if (dx > 0 && R.ch > 1) location.hash = readerHref(R.book, R.ch - 1);
+/* ---------------- Komfort: Rückgängig, Verlauf, automatisch abhaken, ruhiger Lesemodus, Übergänge ---------------- */
+// Rückgängig: Zustand vor einer Änderung merken, im Hinweis „Rückgängig“ anbieten
+const snapS = () => JSON.stringify(S);
+function undoToast(msg, before) {
+  toast(msg, { label: 'Rückgängig', fn: () => { S = normalizeState(JSON.parse(before)); saveNow(); applySettings(); refreshView(); toast('Rückgängig gemacht'); } });
+}
+function undoable(msg, fn) { const b = snapS(); fn(); save(); undoToast(msg, b); }
+// Aktuelle Seite neu zeichnen, ohne Sprung nach oben und ohne Einblend-Animation
+function refreshView() {
+  const y = scrollY;
+  if (R && location.hash.startsWith('#/r/')) { viewReader(R.book, R.ch, 0, 0, R.ctx).then(() => scrollTo(0, y)); return; }
+  quietRoute = true; route(); scrollTo(0, y);
+}
+
+// Verlauf der zuletzt geöffneten Kapitel
+function recordHist(book, ch) {
+  const h = S.hist.filter(x => !(x.bk === book.key && x.ch === ch));
+  h.unshift({ bk: book.key, ch, t: Date.now() });
+  S.hist = h.slice(0, 30);
+}
+const histLabel = x => `${BOOK[x.bk].short} ${chLabel(BOOK[x.bk], x.ch)}`;
+function histHtml() {
+  const h = S.hist.filter(x => BOOK[x.bk]).slice(1, 9);
+  if (!h.length) return '';
+  return `<div class="hist"><span class="hlab">Zuletzt</span><div class="hrow">${h.map(x => `<a class="chip ${S.read[`${x.bk}.${x.ch}`] ? 'hr' : ''}" href="${readerHref(BOOK[x.bk], x.ch)}">${esc(histLabel(x))}</a>`).join('')}${S.hist.length > 9 ? '<button class="chip" id="histall">Alle</button>' : ''}</div></div>`;
+}
+function relTime(t) {
+  const m = Math.round((Date.now() - t) / 6e4);
+  if (m < 2) return 'gerade eben'; if (m < 60) return `vor ${m} Min.`;
+  const h = Math.round(m / 60); if (h < 24) return `vor ${h} Std.`;
+  const d = Math.round(h / 24); return d === 1 ? 'gestern' : `vor ${d} Tagen`;
+}
+function histDialog() {
+  const h = S.hist.filter(x => BOOK[x.bk]);
+  openDlg(`<h3>Verlauf</h3><div class="histlist">${h.map(x => `<a href="${readerHref(BOOK[x.bk], x.ch)}"><b>${esc(BOOK[x.bk].name)} ${esc(chLabel(BOOK[x.bk], x.ch))}</b><span>${S.read[`${x.bk}.${x.ch}`] ? I.check : ''}${esc(relTime(x.t))}</span></a>`).join('')}</div>
+    <div class="row"><button class="btn" id="histclr">Verlauf leeren</button><button class="btn" data-close>Schließen</button></div>`, d => {
+    $$('.histlist a', d).forEach(a => a.onclick = () => dlg.close());
+    $('#histclr', d).onclick = () => { dlg.close(); undoable('Verlauf geleert', () => { S.hist = S.hist.slice(0, 1); }); refreshView(); };
+  });
+}
+function bindHist(root) { const b = $('#histall', root); if (b) b.onclick = histDialog; }
+
+// Automatisch abhaken: Kapitelende ist sichtbar und du warst lange genug im Kapitel (ein Viertel der geschätzten Lesezeit, 8–90 s)
+let autoObs = null, autoTimer = null;
+function stopAutoRead() { if (autoObs) { autoObs.disconnect(); autoObs = null; } clearTimeout(autoTimer); }
+function setupAutoRead(book, ch, C, PC) {
+  stopAutoRead();
+  if (!S.set.autoread || S.read[ckey(book, ch)] || !('IntersectionObserver' in window)) return;
+  const end = $('#markread'); if (!end) return;
+  const words = C.v.join(' ').split(/\s+/).length, need = Math.min(90, Math.max(8, words / 250 * 60 * 0.25)) * 1000, t0 = Date.now();
+  const fire = () => {
+    if (!R || R.book !== book || R.ch !== ch || S.read[ckey(book, ch)] || !end.isConnected) return;
+    const r = end.getBoundingClientRect(); if (r.top > innerHeight || r.bottom < 0) return;
+    autoMark(book, ch, PC);
+  };
+  autoObs = new IntersectionObserver(es => {
+    clearTimeout(autoTimer);
+    if (!es.some(e => e.isIntersecting)) return;
+    const left = need - (Date.now() - t0);
+    if (left <= 0) fire(); else autoTimer = setTimeout(fire, left);
+  }, { threshold: 0.5 });
+  autoObs.observe(end);
+}
+async function autoMark(book, ch, PC, how) {
+  stopAutoRead();
+  const before = snapS();
+  S.read[ckey(book, ch)] = today(); save();
+  const b = $('#markread');
+  if (b) { b.className = 'btn done pop'; b.innerHTML = I.check + (PC ? (PC.i < PC.chs.length - 1 ? 'Gelesen – weiter im Plan' : 'Gelesen – zurück zum Plan') : 'Gelesen – rückgängig machen'); }
+  const fresh = await afterReadChange(true);
+  const lab = chLabel(book, ch);
+  undoToast(fresh.length === 1 ? `${book.short} ${lab} abgehakt · Plan „${fresh[0].plan.name}“: Tag ${fresh[0].day} fertig` : fresh.length ? `${book.short} ${lab} abgehakt · ${fresh.length} Plantage fertig` : `${book.short} ${lab} ${how || 'automatisch abgehakt'}`, before);
+}
+
+// Ruhiger Lesemodus: Bildschirm bleibt an (bis 15 Min. ohne Berührung), Leisten weichen beim Runterscrollen
+const Calm = (() => {
+  let lock = null, idle = null, lastY = scrollY, acc = 0;
+  const reading = () => location.hash.startsWith('#/r/');
+  async function want() {
+    clearTimeout(idle);
+    if (!S.set.wake || !reading() || document.visibilityState !== 'visible' || !('wakeLock' in navigator)) return release();
+    idle = setTimeout(release, 15 * 60e3);
+    if (lock) return;
+    try { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } catch (e) { lock = null; }
   }
+  function release() { clearTimeout(idle); if (lock) { lock.release().catch(() => {}); lock = null; } }
+  function bars(show) { document.body.classList.toggle('immersive', !show); }
+  function onScroll() {
+    const y = scrollY, dy = y - lastY; lastY = y;
+    if (!S.set.hidebars || !reading() || sheet.classList.contains('open')) { bars(true); return; }
+    acc = Math.sign(dy) === Math.sign(acc) ? acc + dy : dy;
+    const nearEnd = y + innerHeight >= document.documentElement.scrollHeight - 80;
+    if (y < 60 || nearEnd || acc < -24) bars(true);
+    else if (acc > 24) bars(false);
+  }
+  addEventListener('scroll', onScroll, { passive: true });
+  ['touchstart', 'pointerdown', 'keydown'].forEach(ev => addEventListener(ev, () => { if (lock || S.set.wake) want(); }, { passive: true }));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') want(); });
+  return { route() { bars(true); lastY = scrollY; acc = 0; want(); }, release, bars };
+})();
+
+// Übergänge: Richtung der nächsten Navigation (Kapitel vor/zurück), Scrollposition beim Zurückgehen wiederherstellen
+let navDir = '', quietRoute = false;
+const scrollMemo = new Map();
+let navIdx = (history.state && history.state.i) || 0, curHash = location.hash;
+addEventListener('scroll', () => { scrollMemo.set(curHash, scrollY); }, { passive: true });
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function goChapter(dir, href) { navDir = dir; location.hash = href; }
+function playIn(dir) {
+  if (reduceMotion()) return;
+  view.classList.remove('in-f', 'in-l', 'in-r'); void view.offsetWidth;
+  view.classList.add(dir === 'next' ? 'in-l' : dir === 'prev' ? 'in-r' : 'in-f');
+}
+// Wischen mit Mitziehen: der Text folgt dem Finger, ab 80 px blättert er um
+let tx = 0, ty = 0, swiping = false;
+view.addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; swiping = false; }, { passive: true });
+view.addEventListener('touchmove', e => {
+  if (!R || !location.hash.startsWith('#/r/') || sheet.classList.contains('open') || reduceMotion()) return;
+  const dx = e.touches[0].clientX - tx, dy = e.touches[0].clientY - ty;
+  if (!swiping && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.6) swiping = true;
+  if (!swiping) return;
+  const blocked = (dx < 0 && R.ch >= R.nCh) || (dx > 0 && R.ch <= 1);
+  const r = $('.reader', view); if (r) { r.style.transition = 'none'; r.style.transform = `translateX(${dx * (blocked ? 0.12 : 0.45)}px)`; r.style.opacity = String(1 - Math.min(0.35, Math.abs(dx) / 900)); }
+}, { passive: true });
+view.addEventListener('touchend', e => {
+  const r = $('.reader', view);
+  const reset = () => { if (r) { r.style.transition = 'transform .22s ease, opacity .22s ease'; r.style.transform = ''; r.style.opacity = ''; } };
+  if (!R || !location.hash.startsWith('#/r/') || sheet.classList.contains('open')) { reset(); return; }
+  const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+  const go = Math.abs(dx) > 80 && Math.abs(dy) < 60 && (swiping || Math.abs(dx) > Math.abs(dy) * 1.6);
+  if (go && dx < 0 && R.ch < R.nCh) { if (r && !reduceMotion()) { r.style.transition = 'transform .14s ease-in, opacity .14s'; r.style.transform = 'translateX(-38%)'; r.style.opacity = '0'; } setTimeout(() => goChapter('next', readerHref(R.book, R.ch + 1, 0, 0, R.ctx && planCtx(R.ctx, R.book, R.ch + 1) ? R.ctx : '')), reduceMotion() ? 0 : 120); }
+  else if (go && dx > 0 && R.ch > 1) { if (r && !reduceMotion()) { r.style.transition = 'transform .14s ease-in, opacity .14s'; r.style.transform = 'translateX(38%)'; r.style.opacity = '0'; } setTimeout(() => goChapter('prev', readerHref(R.book, R.ch - 1, 0, 0, R.ctx && planCtx(R.ctx, R.book, R.ch - 1) ? R.ctx : '')), reduceMotion() ? 0 : 120); }
+  else reset();
+  swiping = false;
 }, { passive: true });
 
 function chapterPicker(book) {
@@ -478,6 +642,11 @@ function displayDialog() {
     <div class="set"><h3>Versnummern</h3><div class="opts">${[['dezent', 'Dezent'], ['normal', 'Kräftig'], ['aus', 'Aus']].map(([v, n]) => `<button class="chip ${(S.set.vnum || 'dezent') === v ? 'on' : ''}" data-vn="${v}">${n}</button>`).join('')}</div></div>
     <div class="set"><h3>Satz</h3><div class="opts"><button class="chip ${!S.set.just ? 'on' : ''}" data-ju="0">Linksbündig</button><button class="chip ${S.set.just ? 'on' : ''}" data-ju="1">Blocksatz</button><button class="chip ${S.set.wide ? 'on' : ''}" data-wi="${S.set.wide ? 0 : 1}">Breite Ränder</button></div></div>
     <div class="set"><h3>Namen im Text</h3><div class="opts"><button class="chip ${!S.set.ents ? 'on' : ''}" data-en="0">Aus</button><button class="chip ${S.set.ents ? 'on' : ''}" data-en="1">Antippbar</button></div><p class="muted" style="font-size:12.5px;margin:6px 0 0">Personen und Orte werden dezent unterstrichen; ein Tippen zeigt eine Kurzbeschreibung. In Luther 1912 und der Einheitsübersetzung – dort nur, wo der Name gleich geschrieben ist (also z. B. nicht bei „Hesekiel“/„Ezechiel“).</p></div>
+    <div class="set"><h3>Lesen</h3><div class="opts">
+      <button class="chip ${S.set.autoread ? 'on' : ''}" data-tg="autoread" aria-pressed="${S.set.autoread}">Automatisch abhaken</button>
+      <button class="chip ${S.set.wake ? 'on' : ''}" data-tg="wake" aria-pressed="${S.set.wake}">Bildschirm bleibt an</button>
+      <button class="chip ${S.set.hidebars ? 'on' : ''}" data-tg="hidebars" aria-pressed="${S.set.hidebars}">Leisten ausblenden</button></div>
+      <p class="muted" style="font-size:12.5px;margin:6px 0 0">Abhaken: sobald du das Kapitelende erreichst und lange genug im Kapitel warst (mit „Rückgängig“). Bildschirm: bleibt beim Lesen an, nach 15 Minuten ohne Berührung wieder normal. Leisten: weichen beim Runterscrollen, kommen beim Hochscrollen zurück.</p></div>
     <div class="set"><h3>Design</h3><div class="opts">${[['auto', 'Automatisch'], ['light', 'Hell'], ['sepia', 'Sepia'], ['dark', 'Dunkel']].map(([v, n]) => `<button class="chip ${S.set.theme === v ? 'on' : ''}" data-th="${v}">${n}</button>`).join('')}</div></div>
     <div class="row"><button class="btn" data-close>Fertig</button></div>`, d => {
     const re = () => { save(); applySettings(); displayDialog(); if (R && location.hash.startsWith('#/r/')) rerenderReader(); };
@@ -489,6 +658,7 @@ function displayDialog() {
     $$('[data-ju]', d).forEach(b => b.onclick = () => { S.set.just = b.dataset.ju === '1'; re(); });
     $$('[data-wi]', d).forEach(b => b.onclick = () => { S.set.wide = b.dataset.wi === '1'; re(); });
     $$('[data-en]', d).forEach(b => b.onclick = () => { S.set.ents = b.dataset.en === '1'; re(); });
+    $$('[data-tg]', d).forEach(b => b.onclick = () => { const k = b.dataset.tg; S.set[k] = !S.set[k]; save(); displayDialog(); if (k === 'wake') Calm.route(); if (k === 'hidebars') Calm.bars(true); if (k === 'autoread' && R && location.hash.startsWith('#/r/')) setupAutoRead(R.book, R.ch, R.chapters[R.ch - 1], planCtx(R.ctx, R.book, R.ch)); });
   });
 }
 function rerenderReader() { if (R) { const y = scrollY; viewReader(R.book, R.ch, 0, 0, R.ctx).then(() => scrollTo(0, y)); } }
@@ -517,17 +687,19 @@ function openSheet() {
       <button id="a-copy">${I.copy}Kopieren</button>
       <button id="a-pray">${I.pray}Gebet</button>
       ${R.book.kind === 'c' ? `<button id="a-cmp">${I.cmp}Vergleich</button>` : `<button id="a-share">${I.copy}Teilen</button>`}
+      ${Speak.ok ? `<button id="a-tts">${I.speak}Vorlesen ab hier</button>` : ''}
     </div>`;
   sheet.classList.add('open');
   $('#selx').onclick = clearSel;
   $$('[data-c]', sheet).forEach(b => b.onclick = () => {
-    const c = +b.dataset.c;
+    const c = +b.dataset.c, b4 = snapS();
     vs.forEach(v => { const k = vkey(R.book, R.ch, v); const m = S.marks[k] || {}; m.c = c || undefined; touchMark(k, m, v); });
-    save(); afterEdit(c ? 'Markiert' : 'Farbe entfernt');
+    save(); afterEdit(c ? 'Markiert' : 'Farbe entfernt', b4);
   });
   $('#a-tag').onclick = tagDialog;
   $('#a-note').onclick = noteDialog;
-  $('#a-star').onclick = () => { vs.forEach(v => { const k = vkey(R.book, R.ch, v); if (starred) delete S.stars[k]; else S.stars[k] = Date.now(); }); save(); afterEdit(starred ? 'Nicht mehr gemerkt' : 'Gemerkt'); };
+  $('#a-star').onclick = () => { const b4 = snapS(); vs.forEach(v => { const k = vkey(R.book, R.ch, v); if (starred) delete S.stars[k]; else S.stars[k] = Date.now(); }); save(); afterEdit(starred ? 'Nicht mehr gemerkt' : 'Gemerkt', starred ? b4 : null); };
+  const tt = $('#a-tts'); if (tt) tt.onclick = () => { const v0 = vs[0]; clearSel(); Speak.start(v0 - 1); };
   $('#a-copy').onclick = () => copyOut(false);
   $('#a-learn').onclick = addCardFromSel;
   $('#a-pray').onclick = () => prayerDialog(null, { b: R.book.key, c: R.ch, v1: vs[0], v2: vs[vs.length - 1] !== vs[0] ? vs[vs.length - 1] : 0 });
@@ -540,7 +712,7 @@ function touchMark(k, m, v) {
   m.d = m.d || Date.now();
   if (!m.c && !(m.t && m.t.length)) delete S.marks[k]; else S.marks[k] = m;
 }
-function afterEdit(msg) { if (msg) toast(msg); const keep = new Set(R.sel); const y = scrollY; viewReader(R.book, R.ch, 0, 0, R.ctx).then(() => { scrollTo(0, y); R.sel = keep; $$('.v', view).forEach(el => el.classList.toggle('sel', keep.has(+el.dataset.v))); keep.size && openSheet(); }); }
+function afterEdit(msg, before) { if (msg) { if (before) undoToast(msg, before); else toast(msg); } const keep = new Set(R.sel); const y = scrollY; viewReader(R.book, R.ch, 0, 0, R.ctx).then(() => { scrollTo(0, y); R.sel = keep; $$('.v', view).forEach(el => el.classList.toggle('sel', keep.has(+el.dataset.v))); keep.size && openSheet(); }); }
 function clearSel() { if (R) R.sel.clear(); $$('.v.sel', view).forEach(el => el.classList.remove('sel')); closeSheet(); }
 function closeSheet() { sheet.classList.remove('open'); }
 async function copyOut(share) {
@@ -566,6 +738,7 @@ function tagDialog() {
     };
     $('#newtag', d).onkeydown = e => { if (e.key === 'Enter') $('#addtag', d).click(); };
     $('#savetags', d).onclick = () => {
+      const b4 = snapS();
       $$('input[data-id]', d).forEach(cb => {
         vs.forEach(v => {
           const k = vkey(R.book, R.ch, v); const m = S.marks[k] || {}; const set = new Set(m.t || []);
@@ -573,7 +746,7 @@ function tagDialog() {
           m.t = [...set]; if (!m.t.length) delete m.t; touchMark(k, m, v);
         });
       });
-      save(); dlg.close(); afterEdit();
+      save(); dlg.close(); afterEdit(b4 === snapS() ? '' : 'Themen gespeichert', b4 === snapS() ? null : b4);
     };
   });
 }
@@ -585,11 +758,11 @@ function noteDialog() {
     <div class="row">${n.t ? '<button class="btn warn" id="ndel">Löschen</button>' : ''}<button class="btn" data-close>Abbrechen</button><button class="btn pri" id="nsave">Speichern</button></div>`, d => {
     setTimeout(() => $('#nt', d).focus(), 50);
     $('#nsave', d).onclick = () => {
-      const t = $('#nt', d).value.trim();
+      const t = $('#nt', d).value.trim(), b4 = snapS();
       if (t) S.notes[k] = { t, to: vs[vs.length - 1], x: selText().slice(0, 600), d: n.d || Date.now(), u: Date.now() }; else delete S.notes[k];
-      save(); dlg.close(); afterEdit(t ? 'Notiz gespeichert' : 'Notiz gelöscht');
+      save(); dlg.close(); afterEdit(t ? 'Notiz gespeichert' : 'Notiz gelöscht', b4);
     };
-    const del = $('#ndel', d); if (del) del.onclick = () => { delete S.notes[k]; save(); dlg.close(); afterEdit('Notiz gelöscht'); };
+    const del = $('#ndel', d); if (del) del.onclick = () => { const b4 = snapS(); delete S.notes[k]; save(); dlg.close(); afterEdit('Notiz gelöscht', b4); };
   });
 }
 // Vergleich öffnet die eigene Seite (compare.js)
@@ -791,8 +964,7 @@ function viewMore() {
   ${euSection()}
   <div class="set"><h3>Darstellung</h3><div class="opts"><button class="btn" id="disp">${I.aa}Schrift, Abstand, Design</button></div></div>
   <div class="set"><h3>Themen</h3>${tagIds.length ? tagIds.map(id => `<div class="tagrow"><span class="dot" style="background:${TAG_COLORS[S.tags[id].c]}"></span><span>${esc(S.tags[id].n)}</span><button class="btn" data-edit="${id}">Bearbeiten</button></div>`).join('') : '<p>Themen legst du beim Markieren eines Verses an.</p>'}</div>
-  <div class="set"><h3>Sichern</h3><p>Alle Lesefortschritte, Markierungen, Themen, Notizen, Lieblinge, Lesepläne, Gebete, Verskarten und Lesewege liegen nur auf diesem Gerät. Exportiere regelmäßig eine Sicherung – z. B. bevor du Browserdaten löschst.</p>
-    <div class="opts"><button class="btn" id="exp">Sicherung exportieren</button><button class="btn" id="imp">Sicherung importieren</button><input type="file" id="impf" accept="application/json,.json" class="hidden"></div></div>
+  ${backupSection()}
   <div class="set"><h3>Offline speichern</h3><p>Jede Übersetzung wird beim ersten Öffnen komplett geladen (ca. 1,5 MB Download) und ist danach offline verfügbar. Hier kannst du weitere vorab laden.</p>
     <div class="opts">${CAT.translations.filter(t => !t.own).map(t => `<button class="btn" data-dl="${t.code}">${esc(t.name)}</button>`).join('')}<button class="btn" data-dl="ext">Außerkanonische Schriften</button></div><p class="progress" id="dlp"></p></div>
   <div class="set"><h3>Über die Texte</h3><p>Herkunft, Übersetzungen und Urheberrecht.</p><div class="opts"><a class="btn" href="#/quellen">${I.info}Quellen anzeigen</a></div></div>
@@ -804,12 +976,14 @@ function viewMore() {
   $('#exp').onclick = exportData;
   $('#imp').onclick = () => $('#impf').click();
   $('#impf').onchange = importData;
+  bindBackupSection();
   euBind();
   $$('[data-dl]', view).forEach(b => b.onclick = () => downloadAll(b.dataset.dl));
   $('#wipe').onclick = () => {
     if (!confirm('Wirklich ALLE Lesefortschritte, Markierungen, Themen, Notizen, Lieblinge, Lesepläne, Gebete und Verskarten löschen?')) return;
-    if (!confirm('Das kann nicht rückgängig gemacht werden. Vorher exportieren? Abbrechen = nicht löschen.')) return;
-    S = DEFAULT(); save(); applySettings(); viewMore(); toast('Gelöscht');
+    if (!confirm('Wirklich? Vorher wird automatisch ein Wiederherstellungspunkt auf dem Gerät angelegt. Abbrechen = nicht löschen.')) return;
+    Safe.put(S, 'vor dem Löschen aller Daten').catch(() => {});
+    S = DEFAULT(); save(); applySettings(); viewMore(); toast('Gelöscht – unter „Wiederherstellungspunkte“ zurückholbar');
   };
 }
 function editTag(id) {
@@ -823,17 +997,86 @@ function editTag(id) {
     $$('[data-col]', d).forEach(b => b.onclick = () => { col = +b.dataset.col; $$('[data-col]', d).forEach(x => x.classList.toggle('on', x === b)); });
     $('#tsave', d).onclick = () => { const n = $('#tn', d).value.trim(); if (n) { t.n = n; t.c = col; save(); } dlg.close(); viewMore(); };
     $('#tdel', d).onclick = () => {
-      if (!confirm(`Thema „${t.n}“ löschen? Die Verse bleiben markiert, nur die Zuordnung verschwindet.`)) return;
-      delete S.tags[id];
-      Object.entries(S.marks).forEach(([k, m]) => { if (m.t) { m.t = m.t.filter(x => x !== id); if (!m.t.length) delete m.t; if (!m.c && !m.t) delete S.marks[k]; } });
-      save(); dlg.close(); viewMore();
+      dlg.close();
+      undoable(`Thema „${t.n}“ gelöscht`, () => {
+        delete S.tags[id];
+        Object.entries(S.marks).forEach(([k, m]) => { if (m.t) { m.t = m.t.filter(x => x !== id); if (!m.t.length) delete m.t; if (!m.c && !m.t) delete S.marks[k]; } });
+      });
+      refreshView();
     };
   });
 }
-function exportData() {
-  const blob = new Blob([JSON.stringify({ app: 'bibel', version: APP_VERSION, exported: new Date().toISOString(), data: S }, null, 1)], { type: 'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `bibel-sicherung-${today()}.json`; document.body.appendChild(a); a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+async function exportData() {
+  saveNow();
+  const json = JSON.stringify({ app: 'bibel', version: APP_VERSION, exported: new Date().toISOString(), data: S }, null, 1);
+  const done = await Safe.share(json, `bibel-sicherung-${today()}.json`);
+  if (!done) return false;
+  S.set.bkDate = today(); S.set.bkSnooze = ''; save();
+  toast('Sicherung erstellt – am besten in Drive, iCloud oder per Mail an dich selbst ablegen');
+  if (location.hash === '#/mehr') { const y = scrollY; viewMore(); scrollTo(0, y); }
+  return true;
+}
+/* ---------------- Datensicherung: Status, Erinnerung, Wiederherstellungspunkte ---------------- */
+const hasData = () => Safe.weight(S) >= 3;
+function backupAge() { return S.set.bkDate ? daysBetween(S.set.bkDate, today()) : null; }
+function backupDue() {
+  if (!S.set.bkEvery || !hasData()) return false;
+  if (S.set.bkSnooze && daysBetween(today(), S.set.bkSnooze) > 0) return false;
+  const a = backupAge(); return a === null || a >= S.set.bkEvery;
+}
+function backupBanner() {
+  if (!backupDue()) return '';
+  const a = backupAge();
+  return `<div class="bkban" role="note"><div><b>${a === null ? 'Noch keine Sicherung' : `Letzte Sicherung vor ${a} Tagen`}</b><span>Deine Markierungen, Notizen und dein Lesestand liegen nur auf diesem Handy.</span></div>
+    <div class="row"><button class="btn" id="bklater">Später</button><button class="btn pri" id="bknow">Jetzt sichern</button></div></div>`;
+}
+function bindBackupBanner(root) {
+  const n = $('#bknow', root), l = $('#bklater', root);
+  const hide = () => { const b = $('.bkban', root); if (b) { b.classList.add('gone'); setTimeout(() => b.remove(), 260); } };
+  if (n) n.onclick = async () => { if (await exportData()) hide(); };
+  if (l) l.onclick = () => { S.set.bkSnooze = isoOf(addDays(new Date(), 3)); save(); hide(); toast('Erinnerung in 3 Tagen'); };
+}
+function backupSection() {
+  const a = backupAge();
+  const st = a === null ? 'noch nie' : a === 0 ? 'heute' : a === 1 ? 'gestern' : `vor ${a} Tagen`;
+  return `<div class="set" id="bkset"><h3>Sichern</h3>
+    <p>Lesestand, Markierungen, Themen, Notizen, Lieblinge, Lesepläne, Gebete, Verskarten und Lesewege liegen nur auf diesem Gerät.</p>
+    <ul class="bkstat"><li class="${backupDue() ? 'warn' : 'ok'}">Letzte Sicherungsdatei: <b>${st}</b></li><li id="bkpers">Speicherschutz: wird geprüft …</li><li id="bkpts">Wiederherstellungspunkte auf dem Gerät: …</li></ul>
+    ${Safe.iosBrowser() ? '<p class="bkios"><b>Tipp fürs iPhone:</b> Öffne die App über „Teilen → Zum Home-Bildschirm“. Im normalen Safari löscht iOS Websitedaten nach 7 Tagen ohne Besuch.</p>' : ''}
+    <div class="opts"><button class="btn pri" id="exp">Sicherung exportieren</button><button class="btn" id="imp">Sicherung importieren</button><button class="btn" id="bkrest">Wiederherstellungspunkte</button><input type="file" id="impf" accept="application/json,.json" class="hidden"></div>
+    <p style="margin-top:12px">Erinnerung zum Sichern</p>
+    <div class="opts">${[[7, 'jede Woche'], [14, 'alle 2 Wochen'], [30, 'monatlich'], [0, 'aus']].map(([d, n]) => `<button class="chip ${S.set.bkEvery === d ? 'on' : ''}" data-bk="${d}">${n}</button>`).join('')}</div>
+    <p class="muted" style="font-size:13px">„Exportieren“ öffnet das Teilen-Menü: dort z. B. „In Drive speichern“, „In Dateien sichern“ oder per Mail an dich selbst. Wiederherstellungspunkte legt die App selbst an (täglich und vor dem Löschen oder Importieren). Sie helfen bei Bedienfehlern, aber nicht, wenn das Handy verloren geht oder alle Websitedaten gelöscht werden.</p></div>`;
+}
+function bindBackupSection() {
+  $$('[data-bk]', view).forEach(b => b.onclick = () => { S.set.bkEvery = +b.dataset.bk; save(); $$('[data-bk]', view).forEach(x => x.classList.toggle('on', x === b)); });
+  $('#bkrest').onclick = restoreDialog;
+  Safe.persisted().then(p => { const el = $('#bkpers'); if (el) { el.className = p ? 'ok' : p === false ? 'warn' : ''; el.innerHTML = p ? 'Speicherschutz: <b>an</b> (der Browser löscht die Daten nicht von selbst)' : p === false ? 'Speicherschutz: <b>nicht gewährt</b> – regelmäßig exportieren' : 'Speicherschutz: unbekannt'; } });
+  Safe.list().then(l => { const el = $('#bkpts'); if (el) el.innerHTML = `Wiederherstellungspunkte auf dem Gerät: <b>${l.length}</b>${l[0] ? ` (neuester ${esc(new Date(l[0].id).toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))})` : ''}`; })
+    .catch(() => { const el = $('#bkpts'); if (el) el.textContent = 'Wiederherstellungspunkte: in diesem Browser nicht verfügbar'; });
+}
+const snapLine = n => [[n.read, 'Kapitel gelesen'], [n.marks, 'Markierungen'], [n.notes, 'Notizen'], [n.cards, 'Verskarten'], [n.prayers, 'Gebete']].filter(x => x[0]).map(x => x[0] + ' ' + x[1]).join(' · ') || 'leer';
+async function restoreDialog() {
+  let l = []; try { l = await Safe.list(); } catch (e) {}
+  openDlg(`<h3>Wiederherstellungspunkte</h3><p class="muted">Jetzt: ${esc(snapLine(Safe.summary(S)))}</p>
+    ${l.length ? `<div class="snaps">${l.map(x => `<button class="snap" data-snap="${x.id}"><b>${esc(new Date(x.id).toLocaleString('de-DE', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</b><span>${esc(x.why)}</span><small>${esc(snapLine(x.n))}</small></button>`).join('')}</div>` : '<p>Noch keine. Die App legt täglich automatisch einen an, sobald du etwas markiert oder gelesen hast.</p>'}
+    <div class="row"><button class="btn" data-close>Schließen</button></div>`, d => {
+    $$('[data-snap]', d).forEach(b => b.onclick = async () => {
+      const x = await Safe.get(+b.dataset.snap); if (!x) return;
+      if (!confirm(`Stand vom ${new Date(x.id).toLocaleString('de-DE')} wiederherstellen?\n\n${snapLine(x.n)}\n\nDer jetzige Stand wird vorher selbst als Wiederherstellungspunkt gesichert.`)) return;
+      await Safe.put(S, 'vor dem Wiederherstellen').catch(() => {});
+      S = normalizeState(JSON.parse(x.json)); saveNow(); applySettings(); dlg.close(); route(); toast('Wiederhergestellt');
+    });
+  });
+}
+// Start ohne gespeicherte Daten, aber mit Wiederherstellungspunkt: anbieten
+async function offerRestoreOnStart() {
+  if (hadState) return;
+  const x = await Safe.latest(); if (!x || !Safe.weight(JSON.parse(x.json))) return;
+  openDlg(`<h3>Daten wiederherstellen?</h3><p>Auf diesem Gerät sind keine Lesedaten gespeichert, aber es gibt einen Wiederherstellungspunkt vom <b>${esc(new Date(x.id).toLocaleString('de-DE'))}</b>:</p><p class="muted">${esc(snapLine(x.n))}</p>
+    <div class="row"><button class="btn" data-close>Nein, neu anfangen</button><button class="btn pri" id="rsy">Wiederherstellen</button></div>`, d => {
+    $('#rsy', d).onclick = () => { S = normalizeState(JSON.parse(x.json)); saveNow(); applySettings(); dlg.close(); route(); toast('Wiederhergestellt'); };
+  });
 }
 function importData(e) {
   const f = e.target.files[0]; if (!f) return;
@@ -843,6 +1086,7 @@ function importData(e) {
       const j = JSON.parse(r.result); const d = j.data || j;
       if (!d || typeof d.read !== 'object' || typeof d.marks !== 'object') throw new Error('Format');
       const mode = confirm('OK = mit vorhandenen Daten zusammenführen\nAbbrechen = vorhandene Daten ersetzen');
+      Safe.put(S, 'vor dem Import einer Sicherung').catch(() => {});
       if (mode) {
         ['read', 'marks', 'notes', 'stars', 'tags', 'fav'].forEach(k => S[k] = Object.assign({}, S[k], d[k] || {}));
         (Array.isArray(d.cards) ? d.cards : []).forEach(ic => {
@@ -973,6 +1217,7 @@ function viewSources() {
   indexCatalog();
   if (S.plans.length) { try { await loadPlans(); planSync(); } catch (e) {} }
   route();
+  offerRestoreOnStart().catch(() => {});
   if ('serviceWorker' in navigator) {
     // Neue App-Version: sobald der neue Service Worker übernimmt, einmal automatisch neu laden
     const hadSW = !!navigator.serviceWorker.controller; let reloaded = false;

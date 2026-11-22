@@ -1,8 +1,8 @@
 // Bei jedem Update der App-Dateien diese Nummer erhöhen (bibel-v5, bibel-v6 …)
-const SHELL = 'bibel-v12';
+const SHELL = 'bibel-v13';
 const DATA = 'bibel-data-v2'; // nur ändern, wenn sich Bibeltexte ändern (V2/Sitzung 1: Menge bereinigt)
 
-const SHELL_FILES = ['./', 'index.html', 'style.css', 'app.js', 'refs.js', 'plans.js', 'prayer.js', 'cards.js', 'compare.js', 'paths.js', 'intro.js', 'zeit.js', 'register.js', 'eu.js', 'manifest.webmanifest',
+const SHELL_FILES = ['./', 'index.html', 'style.css', 'app.js', 'refs.js', 'plans.js', 'prayer.js', 'cards.js', 'compare.js', 'paths.js', 'intro.js', 'zeit.js', 'register.js', 'eu.js', 'safe.js', 'speak.js', 'manifest.webmanifest',
   'catalog.json', 'plaene.json', 'themen.json', 'einf.json', 'zeit.json', 'register.json',
   'icon-192.png', 'icon-512.png',
   'literata-latin-400-normal.woff2', 'literata-latin-400-italic.woff2', 'literata-latin-600-normal.woff2',

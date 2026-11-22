@@ -263,7 +263,7 @@ function viewCard(id) {
   const go = $('#kgo'); if (go) go.onclick = () => startSession([c.id]);
   const un = $('#kun'); if (un) un.onclick = () => { unchain(c); location.hash = '#/karten'; };
   const rs = $('#kreset'); if (rs) rs.onclick = () => { if (!confirm('Diese Karte von vorn lernen (Stufe 1)? Der Verlauf bleibt erhalten.')) return; Object.assign(c, { start: null, st: 0, lv: 0, due: null, u: Date.now() }); save(); viewCard(c.id); };
-  $('#kdel').onclick = () => { if (!confirm(`Verskarte ${cardRef(c)} löschen?`)) return; if (c.parts) unchain(c); S.cards = S.cards.filter(x => x.id !== c.id); save(); location.hash = '#/karten'; };
+  $('#kdel').onclick = () => { const b4 = snapS(); if (c.parts) unchain(c); S.cards = S.cards.filter(x => x.id !== c.id); save(); location.hash = '#/karten'; undoToast(`Verskarte ${cardRef(c)} gelöscht`, b4); };
 }
 
 /* ---------- Ketten ---------- */

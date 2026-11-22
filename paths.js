@@ -57,7 +57,7 @@ async function viewPath(id) {
   if (d) html += `<div class="opts" style="margin-top:18px"><button class="btn warn" id="preset">Fortschritt zurücksetzen</button></div>`;
   view.innerHTML = html;
   const r = $('#preset');
-  if (r) r.onclick = () => { if (!confirm(`Fortschritt im Leseweg „${t.name}“ zurücksetzen? Deine Notizen bleiben erhalten.`)) return; pathState(t.id).done = {}; save(); viewPath(id); };
+  if (r) r.onclick = () => { undoable(`Fortschritt im Leseweg „${t.name}“ zurückgesetzt`, () => { pathState(t.id).done = {}; }); refreshView(); };
 }
 
 async function viewStation(id, num) {
