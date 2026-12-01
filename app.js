@@ -56,7 +56,8 @@ const I = {
 // Sitzung 3: set.ents (Namen im Luthertext antippbar), set.xde (deutsche KI-Übertragung bei Extra-Texten, falls vorhanden). Zeitleiste und Register sind reine Nachschlagedaten und legen nichts im Zustand ab.
 // Version 3: hist (Verlauf zuletzt geöffneter Kapitel), set.bkEvery/bkDate/bkSnooze (Sicherungs-Erinnerung),
 // set.autoread (automatisch abhaken), set.wake (Bildschirm an), set.hidebars (Leisten ausblenden), set.tts* (Vorlesen).
-const DEFAULT = () => ({ v: 1, read: {}, marks: {}, notes: {}, stars: {}, tags: {}, fav: {}, plans: [], prayers: [], cards: [], paths: {}, hist: [],
+// days: erneut gelesene Kapitel je Tag ({ 'JJJJ-MM-TT': ['GEN.1', …] }) – zählen für Lesestreifen und Lesetage, ändern aber nicht das „gelesen am“-Datum
+const DEFAULT = () => ({ v: 1, read: {}, marks: {}, notes: {}, stars: {}, tags: {}, fav: {}, plans: [], prayers: [], cards: [], paths: {}, hist: [], days: {},
   set: { tr: 'lut', size: 19, lh: 1.72, theme: 'auto', seg: 'AT', oneper: false, vnum: 'dezent', just: false, wide: false, weekGoal: 5, newPerDay: 1, ents: false, xde: false,
     bkEvery: 14, bkDate: '', bkSnooze: '', autoread: true, wake: true, hidebars: true, ttsRate: 1, ttsVoice: '', ttsNext: true }, last: null });
 // Älteres oder importiertes Format auf den aktuellen Stand bringen (fehlende Felder ergänzen, falsche Typen glätten)
@@ -64,7 +65,8 @@ function normalizeState(d) {
   const o = Object.assign(DEFAULT(), d || {});
   o.set = Object.assign(DEFAULT().set, o.set || {});
   o.set.ents = o.set.ents === true; o.set.xde = o.set.xde === true;
-  ['read', 'marks', 'notes', 'stars', 'tags', 'fav', 'paths'].forEach(k => { if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {}; });
+  ['read', 'marks', 'notes', 'stars', 'tags', 'fav', 'paths', 'days'].forEach(k => { if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {}; });
+  Object.keys(o.days).forEach(d => { if (!Array.isArray(o.days[d]) || !/^\d{4}-\d\d-\d\d$/.test(d)) delete o.days[d]; });
   ['plans', 'prayers', 'cards', 'hist'].forEach(k => { if (!Array.isArray(o[k])) o[k] = []; });
   o.hist = o.hist.filter(h => h && h.bk && h.ch).slice(0, 30);
   o.cards = o.cards.filter(c => c && c.id && Array.isArray(c.t));
@@ -536,13 +538,17 @@ let autoObs = null, autoTimer = null;
 function stopAutoRead() { if (autoObs) { autoObs.disconnect(); autoObs = null; } clearTimeout(autoTimer); }
 function setupAutoRead(book, ch, C, PC) {
   stopAutoRead();
-  if (!S.set.autoread || S.read[ckey(book, ch)] || !('IntersectionObserver' in window)) return;
+  if (!('IntersectionObserver' in window)) return;
+  // schon gelesen: bis zum Ende lesen zählt für den Lesestreifen (unabhängig von „Automatisch abhaken“)
+  const again = !!S.read[ckey(book, ch)];
+  if (!again && !S.set.autoread) return;
   const end = $('#markread'); if (!end) return;
   const words = C.v.join(' ').split(/\s+/).length, need = Math.min(90, Math.max(8, words / 250 * 60 * 0.25)) * 1000, t0 = Date.now();
   const fire = () => {
-    if (!R || R.book !== book || R.ch !== ch || S.read[ckey(book, ch)] || !end.isConnected) return;
+    if (!R || R.book !== book || R.ch !== ch || !end.isConnected) return;
     const r = end.getBoundingClientRect(); if (r.top > innerHeight || r.bottom < 0) return;
-    autoMark(book, ch, PC);
+    if (again) { stopAutoRead(); if (S.read[ckey(book, ch)]) recordReread(book, ch); return; }
+    if (!S.read[ckey(book, ch)]) autoMark(book, ch, PC);
   };
   autoObs = new IntersectionObserver(es => {
     clearTimeout(autoTimer);
@@ -599,8 +605,8 @@ const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matche
 function goChapter(dir, href) { navDir = dir; location.hash = href; }
 function playIn(dir) {
   if (reduceMotion()) return;
-  view.classList.remove('in-f', 'in-l', 'in-r'); void view.offsetWidth;
-  view.classList.add(dir === 'next' ? 'in-l' : dir === 'prev' ? 'in-r' : 'in-f');
+  view.classList.remove('anim-f', 'anim-l', 'anim-r'); void view.offsetWidth;
+  view.classList.add(dir === 'next' ? 'anim-l' : dir === 'prev' ? 'anim-r' : 'anim-f');   // eigene Namen: „in-l“ ist schon die Beschriftung der Einführungsseite
 }
 // Wischen mit Mitziehen: der Text folgt dem Finger, ab 80 px blättert er um
 let tx = 0, ty = 0, swiping = false;
@@ -888,7 +894,23 @@ function renderResults() {
 }
 
 /* ---------------- Mehr ---------------- */
-function dayCounts() { const m = {}; Object.values(S.read).forEach(d => { if (typeof d === 'string') m[d] = (m[d] || 0) + 1; }); return m; }
+function dayCounts() {
+  const m = {};
+  Object.values(S.read).forEach(d => { if (typeof d === 'string') m[d] = (m[d] || 0) + 1; });
+  Object.entries(S.days || {}).forEach(([d, ks]) => { m[d] = (m[d] || 0) + ks.length; });
+  return m;
+}
+// Ein schon gelesenes Kapitel wurde heute erneut bis zum Ende gelesen
+function recordReread(book, ch) {
+  const t = today(), k = ckey(book, ch);
+  if (S.read[k] === t) return false;   // heute ohnehin schon als gelesen gezählt
+  const list = S.days[t] = S.days[t] || [];
+  if (list.includes(k)) return false;
+  const first = !dayCounts()[t];
+  list.push(k); save();
+  if (first) { const r = rhythm(); toast(`Wieder gelesen – zählt für heute · ${r.streak} ${r.streak === 1 ? 'Tag' : 'Tage'} in Folge`); }
+  return true;
+}
 function streak(m) { let n = 0; const d = new Date(); if (!m[today()]) d.setDate(d.getDate() - 1); for (;;) { const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; if (m[k]) { n++; d.setDate(d.getDate() - 1); } else break; } return n; }
 function heatmap(m) {
   const weeks = 18, d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - (weeks - 1) * 7);
@@ -921,7 +943,7 @@ function rhythmHtml() {
 }
 function goalDialog() {
   const cur = S.set.weekGoal || 0, r = rhythm();
-  openDlg(`<h3>Lesestreifen</h3><p class="muted">Gezählt wird jeder Tag, an dem du mindestens ein Kapitel als gelesen markierst. Heute noch nicht gelesen? Dann bleibt die Serie bis zum Abend bestehen.</p>
+  openDlg(`<h3>Lesestreifen</h3><p class="muted">Gezählt wird jeder Tag, an dem du mindestens ein Kapitel als gelesen markierst oder ein schon gelesenes Kapitel erneut bis zum Ende liest. Heute noch nicht gelesen? Dann bleibt die Serie bis zum Abend bestehen.</p>
     <div class="statgrid" style="grid-template-columns:repeat(2,1fr)"><div><strong>${r.streak}</strong><span>Tage in Folge</span></div><div><strong>${r.best}</strong><span>längste Serie</span></div></div>
     <div class="set" style="border:0;padding:0"><h3>Wochenziel</h3><div class="opts">${[[0, 'Aus'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6'], [7, '7']].map(([v, n]) => `<button class="chip ${cur === v ? 'on' : ''}" data-g="${v}">${n}${v ? ' Tage' : ''}</button>`).join('')}</div></div>
     <div class="row"><button class="btn pri" data-close>Fertig</button></div>`, d => {
@@ -1093,6 +1115,7 @@ function importData(e) {
       Safe.put(S, 'vor dem Import einer Sicherung').catch(() => {});
       if (mode) {
         ['read', 'marks', 'notes', 'stars', 'tags', 'fav'].forEach(k => S[k] = Object.assign({}, S[k], d[k] || {}));
+        Object.entries(d.days && typeof d.days === 'object' ? d.days : {}).forEach(([day, ks]) => { if (Array.isArray(ks)) S.days[day] = [...new Set([...(S.days[day] || []), ...ks])]; });
         (Array.isArray(d.cards) ? d.cards : []).forEach(ic => {
           const i = S.cards.findIndex(c => c.id === ic.id);
           if (i < 0) S.cards.push(ic); else if ((ic.u || 0) > (S.cards[i].u || 0)) S.cards[i] = ic;

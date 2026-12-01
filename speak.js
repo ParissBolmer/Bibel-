@@ -57,7 +57,8 @@ const Speak = (() => {
   async function chapterDone() {
     const book = R.book, ch = R.ch, PC = typeof planCtx === 'function' ? planCtx(R.ctx, book, ch) : null;
     $$('.v.speaking', view).forEach(el => el.classList.remove('speaking'));
-    if (S.set.autoread && !S.read[ckey(book, ch)]) await autoMark(book, ch, PC, 'vorgelesen und abgehakt');
+    if (S.read[ckey(book, ch)]) recordReread(book, ch);
+    else if (S.set.autoread) await autoMark(book, ch, PC, 'vorgelesen und abgehakt');
     if (sleepAt === -1) { stop(); toast('Vorlesen beendet (Kapitelende)'); return; }
     if (!S.set.ttsNext || ch >= R.nCh) { stop(); if (ch >= R.nCh) toast('Ende des Buchs'); return; }
     st.ch = ch + 1; st.i = 0; st.k = 0; st.saidHead = false;
