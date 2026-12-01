@@ -219,7 +219,7 @@ dialog::backdrop{background:rgba(15,20,30,.45)}
 .about{font-size:14px;color:var(--ink2);line-height:1.55}
 .about b{color:var(--ink)}
 
-.toast{position:fixed;left:50%;top:calc(66px + env(safe-area-inset-top));transform:translateX(-50%) translateY(-12px);background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:12px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:.2s;z-index:80;max-width:88vw;text-align:center}
+.toast{position:fixed;left:50%;bottom:calc(var(--tab) + 14px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(12px);background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:12px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:.2s;z-index:80;max-width:88vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%)}
 
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -637,3 +637,9 @@ dialog[open]::backdrop{animation:fadeIn .2s ease-out}
 .euintro summary{cursor:pointer;font-weight:700;padding:10px 0;color:var(--verd)}
 .euintro h4{margin:14px 0 4px;font-size:15px}.euintro p{line-height:1.6}
 .euintro a{color:var(--lapis)}
+
+/* Hinweise unten: ohne Leisten tiefer, mit Vorlese-Leiste darüber */
+body.immersive .toast{bottom:calc(14px + env(safe-area-inset-bottom))}
+body.playing .toast{bottom:calc(var(--tab) + 86px + env(safe-area-inset-bottom))}
+body.playing.immersive .toast{bottom:calc(86px + env(safe-area-inset-bottom))}
+.toast{transition:opacity .2s,transform .2s,bottom .28s cubic-bezier(.2,.7,.2,1)}

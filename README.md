@@ -18,7 +18,7 @@ Version 2, Stand Sitzung 3 (damit ist Version 2 abgeschlossen; Anzeige unter **M
 - **Übergänge**: Text folgt beim Wischen dem Finger, Kapitel gleiten herein, Dialoge blenden weich ein, Zurück stellt die Scrollposition wieder her. Mit „Bewegung reduzieren“ im System ist alles aus.
 - **EÜ-Import**: Anmerkungen (Absätze mit fetter Stellenangabe) und Verweise (Link an der Verszahl) erscheinen als grünes Symbol am Vers; Stellenangaben darin sind antippbar. Die Bucheinleitungen der EÜ stehen auf der Einführungsseite des Buchs (aufklappbar). Getestet mit einer Nachbau-EPUB im Aufbau der echten Datei; wohin die Links der echten Datei zeigen, ist noch nicht geprüft.
 
-Stand: SHELL `bibel-v14`. Lesestreifen: Ein schon gelesenes Kapitel, das erneut bis zum Ende gelesen (oder vorgelesen) wird, zählt für den Tag (`days`), ohne das „gelesen am“-Datum zu ändern.
+Stand: SHELL `bibel-v15`. Automatisch abhaken erst, wenn das Kapitelende in der oberen Bildschirmhälfte steht (oder die Seite ganz unten ist) und danach etwa die halbe Lesezeit des noch sichtbaren Texts vergangen ist (3–25 s); Hinweise erscheinen unten. Lesestreifen: Ein schon gelesenes Kapitel, das erneut bis zum Ende gelesen (oder vorgelesen) wird, zählt für den Tag (`days`), ohne das „gelesen am“-Datum zu ändern.
 
 ## Einheitsübersetzung (eigene Datei)
 

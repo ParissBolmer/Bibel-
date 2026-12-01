@@ -535,28 +535,33 @@ function bindHist(root) { const b = $('#histall', root); if (b) b.onclick = hist
 
 // Automatisch abhaken: Kapitelende ist sichtbar und du warst lange genug im Kapitel (ein Viertel der geschätzten Lesezeit, 8–90 s)
 let autoObs = null, autoTimer = null;
-function stopAutoRead() { if (autoObs) { autoObs.disconnect(); autoObs = null; } clearTimeout(autoTimer); }
+function stopAutoRead() { if (autoObs) { autoObs.disconnect(); autoObs = null; } clearInterval(autoTimer); autoTimer = null; }
+// Erst wenn das Kapitelende in die obere Bildschirmhälfte gescrollt ist (oder die Seite ganz unten ist) und
+// danach genug Zeit für den noch sichtbaren Text vergangen ist (halbe Lesezeit bei 250 Wörtern/Min., 3–25 s).
 function setupAutoRead(book, ch, C, PC) {
   stopAutoRead();
-  if (!('IntersectionObserver' in window)) return;
   // schon gelesen: bis zum Ende lesen zählt für den Lesestreifen (unabhängig von „Automatisch abhaken“)
   const again = !!S.read[ckey(book, ch)];
   if (!again && !S.set.autoread) return;
   const end = $('#markread'); if (!end) return;
   const words = C.v.join(' ').split(/\s+/).length, need = Math.min(90, Math.max(8, words / 250 * 60 * 0.25)) * 1000, t0 = Date.now();
-  const fire = () => {
-    if (!R || R.book !== book || R.ch !== ch || !end.isConnected) return;
-    const r = end.getBoundingClientRect(); if (r.top > innerHeight || r.bottom < 0) return;
-    if (again) { stopAutoRead(); if (S.read[ckey(book, ch)]) recordReread(book, ch); return; }
-    if (!S.read[ckey(book, ch)]) autoMark(book, ch, PC);
+  let since = 0, wait = 0;
+  const check = () => {
+    if (!R || R.book !== book || R.ch !== ch || !end.isConnected || document.visibilityState !== 'visible') { if (!end.isConnected) stopAutoRead(); return; }
+    const H = innerHeight, r = end.getBoundingClientRect();
+    const atBottom = scrollY + H >= document.documentElement.scrollHeight - 30;
+    if (!(r.top < H * 0.55 || (atBottom && r.top < H))) { since = 0; return; }
+    if (!since) {   // jetzt am Ende: so lange warten, wie der noch sichtbare Text etwa braucht
+      since = Date.now(); let w = 0;
+      $$('.v', view).forEach(v => { const b = v.getBoundingClientRect(); if (b.bottom > 0 && b.top < H) w += v.textContent.split(/\s+/).length; });
+      wait = Math.min(25000, Math.max(3000, w / 250 * 60000 * 0.5));
+    }
+    if (Date.now() - since < wait || Date.now() - t0 < need) return;
+    stopAutoRead();
+    if (again) { if (S.read[ckey(book, ch)]) recordReread(book, ch); }
+    else if (!S.read[ckey(book, ch)]) autoMark(book, ch, PC);
   };
-  autoObs = new IntersectionObserver(es => {
-    clearTimeout(autoTimer);
-    if (!es.some(e => e.isIntersecting)) return;
-    const left = need - (Date.now() - t0);
-    if (left <= 0) fire(); else autoTimer = setTimeout(fire, left);
-  }, { threshold: 0.5 });
-  autoObs.observe(end);
+  autoTimer = setInterval(check, 600);
 }
 async function autoMark(book, ch, PC, how) {
   stopAutoRead();
